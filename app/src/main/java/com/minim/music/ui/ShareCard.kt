@@ -190,17 +190,19 @@ object ShareCard {
             // three covers: the fourth tile is the first again, but not next to itself
             if (covers.size == 3) listOf(covers[0], covers[1], covers[2], covers[0]) else it
         }
-        val half = rect.width() / 2f
-        val save = c.save()
-        val clip = android.graphics.Path().apply { addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW) }
-        c.clipPath(clip)
-        for (i in 0 until 4) {
-            val col = i % 2
-            val row = i / 2
-            val r = RectF(rect.left + col * half, rect.top + row * half, rect.left + (col + 1) * half, rect.top + (row + 1) * half)
-            roundImage(c, four[i], r, 0f)
-        }
-        c.restoreToCount(save)
+       val w = rect.width().toInt().coerceAtLeast(1)
+       val h = rect.height().toInt().coerceAtLeast(1)
+       val gridBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+       val gridCanvas = Canvas(gridBmp)
+       val halfW = w / 2f
+       val halfH = h / 2f
+       for (i in 0 until 4) {
+           val col = i % 2
+           val row = i / 2
+           val r = RectF(col * halfW, row * halfH, (col + 1) * halfW, (row + 1) * halfH)
+           roundImage(gridCanvas, four[i], r, 0f)
+       }
+       roundImage(c, gridBmp, rect, radius)
     }
 
     internal fun font(context: Context, id: Int, fallback: Typeface): Typeface =
