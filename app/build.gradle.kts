@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 // V6 (5.10.1): no Firebase, no Google sign-in. Minim collects nothing and needs no
@@ -85,9 +84,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
@@ -108,6 +104,7 @@ android {
         }
     }
 }
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
     // Core library desugaring required by NewPipeExtractor on Android 9 (API 28)
