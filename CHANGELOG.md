@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30: Gradle 9 toolchain (Minim 7.1.0)
+
+- Gradle 9.3.1, Android Gradle Plugin 9.1.1 and Kotlin 2.2.10 (the Kotlin AGP 9.1.1 brings), JDK 17, matching Minim, which includes Fermata with `includeBuild` and can't mix two AGP versions.
+- `:android` uses AGP 9's built-in Kotlin: no `kotlin-android` plugin, `kotlin { compilerOptions }` in place of `kotlinOptions`. No code changes.
+- On AGP 9, `test` runs only the debug unit tests of `:android` (AGP 8 also ran release), so a full `./gradlew test` runs 208 tests instead of 238, with no test removed.
+- CI: checkout v5, setup-java v5, setup-gradle v5, upload-artifact v6.
+
 ## 2026-11-13: lean, append-only backups (Minim 6.2.0)
 
 - **Backup format 2.** Each phone keeps a chain of files it writes once: a base (`minim-<device>-g<gen>-base.fermata`) and small pieces (`-p<seq>.fermata`) holding only the events of real devices logged since. A readable JSON header (version vectors, counts, clear point, restore point, CRC-32), then a columnar body: a song table, one copy of each string, time deltas, one DEFLATE pass. On a generated year of listening: 102 KB for 5,228 events (19.5 bytes an event, was 286 KB and 54.7), 183 KB for 10,023 (was 587 KB) and 853 KB for 50,036 (was 3.41 MB). Lossless: every history decodes back to exactly the same events. See DESIGN.md, "Backup files, format 2".
