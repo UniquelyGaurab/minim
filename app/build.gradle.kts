@@ -144,7 +144,7 @@ dependencies {
     implementation("com.github.TeamNewPipe:NewPipeExtractor:e8f89145a830b4d6cae32412007f24ea8b36c73a")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // v5.10.0: Fermata, built from the pinned `fermata` submodule (see settings.gradle.kts).
+    // v5.10.0: Fermata, built from source in fermata/ (a git subtree, see settings.gradle.kts).
     // The version here is only a placeholder: the included build always supplies the modules.
     // It brings WorkManager (work-runtime 2.9.0, which brings Room for its own job database).
     implementation("com.github.UniquelyGaurab.minim-fermata:android:0.2.0-SNAPSHOT")

@@ -1,0 +1,6 @@
+# Changes here need the owner's review (when branch protection asks for code owner reviews).
+# Fermata (fermata/) holds people's listening history, likes and backups: see AGENTS.md.
+/fermata/ @UniquelyGaurab
+/.github/ @UniquelyGaurab
+/settings.gradle.kts @UniquelyGaurab
+/AGENTS.md @UniquelyGaurab

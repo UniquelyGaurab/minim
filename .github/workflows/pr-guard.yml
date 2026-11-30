@@ -6,7 +6,8 @@ name: Safety check
 on:
   pull_request:
     branches: [dev, main]
-    # labeled/unlabeled: the "toolchain" label (a deliberate Gradle/AGP bump) re-runs the check
+    # labeled/unlabeled: the "toolchain" label (a deliberate Gradle/AGP bump) and the "fermata"
+    # label (the owner has read a change to Fermata) re-run the check
     types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
     inputs:
@@ -34,6 +35,7 @@ jobs:
           BASE: ${{ github.base_ref || inputs.base || 'dev' }}
           HEAD_BRANCH: ${{ github.head_ref || github.ref_name }}
           TOOLCHAIN_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'toolchain') }}
+          FERMATA_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'fermata') }}
         run: |
           set -u
           mb=$(git merge-base "origin/$BASE" HEAD) || { echo "::error::This branch shares no history with $BASE, so it can't be checked."; exit 1; }
@@ -54,21 +56,21 @@ jobs:
           [ -z "$mode" ] || [ "$mode" = "100755" ] || fail "gradlew is no longer executable (mode $mode, should be 100755). Every build would fail with exit code 126. Fix: git update-index --chmod=+x gradlew"
 
           if [ "$HEAD_BRANCH" = "dev" ] && [ "$BASE" = "main" ]; then
-            echo "dev into main (a release merge): version and build changes are expected, only keys are checked."
+            echo "dev into main (a release merge): version and build changes are expected; only keys, gradlew and Fermata are checked."
           else
-            # 2. Fermata must stay the real submodule, on the commit Dev pinned
-            if echo "$files" | grep -qx '.gitmodules'; then
-              fail "It changes or removes .gitmodules, which links Minim to the real Fermata. Only Dev changes that."
+            # 2. Fermata is a git subtree in fermata/ (plain files, see RELEASING.md). It must stay
+            # a real folder, never a submodule again, and the way the build includes it stays as is.
+            if echo "$added" | grep -qx '.gitmodules'; then
+              fail "It adds .gitmodules. Fermata is a git subtree in fermata/ now, not a submodule."
             fi
             entry=$(git ls-tree HEAD fermata)
             case "$entry" in
-              160000*) old=$(git ls-tree "$mb" fermata | awk '{print $3}'); new=$(echo "$entry" | awk '{print $3}')
-                       [ "$old" = "$new" ] || fail "It moves the Fermata submodule to another commit (${old:0:7} to ${new:0:7}). Only Dev updates Fermata." ;;
-              "")      fail "It removes the Fermata submodule (the fermata folder). Minim can't build without the real Fermata." ;;
-              *)       fail "It replaces Fermata with a plain fermata folder (a stand-in copy). Minim must use the real Fermata submodule." ;;
+              040000*) ;;
+              160000*) fail "It turns fermata/ back into a git submodule. Fermata is a git subtree now: its files live in this repo." ;;
+              *)       fail "It removes the fermata folder. Minim can't build without Fermata." ;;
             esac
             if git diff -U0 "$mb" HEAD -- settings.gradle.kts app/build.gradle.kts | grep -E '^[+-][^+-]' | grep -qiE 'fermata|includeBuild'; then
-              fail "It changes how Fermata is included in the build (settings.gradle.kts or the Fermata dependency). Only Dev changes that."
+              fail "It changes how Fermata is included in the build (settings.gradle.kts or the Fermata dependency). Only the owner changes that."
             fi
 
             # 2b. Build toolchain: Gradle wrapper, root plugin versions (AGP, Kotlin) and settings.
@@ -91,17 +93,27 @@ jobs:
             fi
           fi
 
-          # Reminder (not a failure): the fallback Fermata version should match the submodule
-          pin=$(git ls-tree HEAD fermata | awk '$1=="160000"{print $3}')
-          fb=$(sed -n 's/^val fermataFallback = "\(.*\)"/\1/p' settings.gradle.kts)
-          if [ -n "$pin" ] && [ -n "$fb" ] && [ "${pin:0:${#fb}}" != "$fb" ]; then
-            echo "::warning::fermataFallback in settings.gradle.kts ($fb) doesn't match the Fermata submodule (${pin:0:10}). Update it when Fermata is moved."
+          # 5. Fermata's code (fermata/, a git subtree of minim-fermata): checked on every pull request,
+          # dev into main included. Any change needs the owner's OK: the "fermata" label, added after
+          # reading the diff. The backup format, restore and merge, the database and the event format
+          # are named on their own, because a mistake there can lose people's history.
+          fchanged=$(echo "$files" | grep -E '^fermata/' || true)
+          if [ -n "$fchanged" ]; then
+            critical=$(echo "$fchanged" | grep -E '^fermata/(backup/src/main/|core/src/main/kotlin/com/minim/fermata/(sync/|MinimImport\.kt|Fermata\.kt)|android/src/main/|log/src/main/|core/src/test/resources/golden/|DESIGN\.md)' || true)
+            n=$(echo "$fchanged" | wc -l)
+            if [ "$FERMATA_LABEL" = "true" ]; then
+              echo "::warning title=Fermata::It changes $n Fermata file(s); the 'fermata' label says the owner has checked them."
+            elif [ -n "$critical" ]; then
+              fail "It changes Fermata's backup, restore/merge, database or event-format code ($(echo "$critical" | head -8 | tr '\n' ' ')). A mistake there can lose people's listening history and likes. Don't merge unless you asked for this change and have read it; then add the 'fermata' label to this pull request."
+            else
+              fail "It changes Fermata (fermata/, $n file(s): $(echo "$fchanged" | head -8 | tr '\n' ' ')). AI Studio must not change Fermata unless asked. If you asked for it and have read the diff, add the 'fermata' label to this pull request."
+            fi
           fi
 
           {
             echo "### Safety check"
             if [ ${#problems[@]} -eq 0 ]; then
-              echo "Nothing risky: no keys, no Fermata, toolchain, signing, app ID, workflow or version changes."
+              echo "Nothing risky: no keys, no unapproved Fermata changes, no toolchain, signing, app ID, workflow or version changes."
             else
               echo "This pull request changes things it shouldn't. Don't merge it as it is:"
               for p in "${problems[@]}"; do echo "- $p"; done

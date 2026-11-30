@@ -1,4 +1,5 @@
-# Releases: pushing a tag like v7.1.0 (or running this by hand with the tag) runs the tests, builds
+# Releases: pushing a tag like v7.1.0 (or running this by hand with the tag; a missing tag is made
+# on main) runs the tests, builds
 # the signed APK as Minim-v7.1.0.apk (the name Minim's update checker looks for) and publishes the
 # GitHub release marked latest, with the notes from that version's CHANGELOG.md entry.
 # Phones find it through /releases/latest; there is no other update file to change.
@@ -10,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to release, for example v7.1.0
+        description: Tag to release, for example v7.1.0. If it doesn't exist yet, it's made on main's latest commit
         required: true
 
 permissions:
@@ -28,10 +29,27 @@ jobs:
       TAG: ${{ inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      # Run by hand: start from main, then use the tag, or make it on main's latest commit if it
+      # doesn't exist yet (so a release needs no git on a computer). A tag pushed from here doesn't
+      # start this workflow a second time.
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.tag || github.ref }}
-          submodules: true
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || github.ref }}
+          fetch-depth: 0
+
+      - name: Use or create the tag (run by hand)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -eu
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            git checkout -q "$TAG"
+          else
+            gradle=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)
+            [ "${TAG#v}" = "$gradle" ] || { echo "::error::main's versionName is $gradle, so it can't be released as $TAG"; exit 1; }
+            git tag "$TAG"
+            git push origin "refs/tags/$TAG"
+            echo "Made tag $TAG on main at $(git rev-parse --short HEAD)." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Check tag, version and changelog
         run: |
