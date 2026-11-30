@@ -3,8 +3,9 @@
 # onto the `studio` branch here (as one commit on top of the dev commit it started from) and opens
 # or updates a pull request from `studio` into `dev`, then runs the tests and the safety check on it.
 # It never pushes to main or dev. Minim's own .github folder is always kept as it is on dev, and so
-# are the build toolchain files (Gradle wrapper, root plugin versions, settings and the Fermata
-# submodule): AI Studio's copies of those are never brought over, so only its app changes get through.
+# are the build toolchain files (Gradle wrapper, root plugin versions, settings) and Fermata (the
+# fermata/ git subtree): AI Studio's copies of those are never brought over, so only its app changes
+# get through. A Fermata change is made on purpose, on a branch with the "fermata" label (RELEASING.md).
 # A toolchain bump (Gradle, AGP) is made on dev on purpose; the safety check fails if a PR tries one.
 # Reading the private repo uses a read-only deploy key on minim-studio (secret STUDIO_DEPLOY_KEY).
 name: Bring in AI Studio changes
@@ -74,7 +75,8 @@ jobs:
           gh_changes=$(git diff --cached --name-only --diff-filter=AM "$base" -- .github ":(exclude).github/STUDIO.md" || true)
           git rm -rq --cached .github 2>/dev/null || true
           git read-tree --prefix=.github/ "$base:.github"
-          # Keep Minim's build toolchain and Fermata wiring: AI Studio's copies are never brought over
+          # Keep Minim's build toolchain and Fermata (fermata/ is a git subtree: plain files, all kept as
+          # they are on dev; .gitmodules stays absent): AI Studio's copies are never brought over
           # (7.1.0: an AI Studio sync bumped Gradle/AGP and dropped gradlew's executable bit, which broke
           # the test build). Each protected path is put back exactly as it is in the dev commit,
           # file modes included, and anything AI Studio added under them is dropped.
@@ -140,8 +142,12 @@ jobs:
             fi
             if [ -n "$tool_changes" ]; then
               echo
-              echo "Not brought over: AI Studio changed these build toolchain files (Gradle wrapper, plugin versions, settings, Fermata), and Minim keeps its own. A Gradle or AGP bump is done on dev on purpose:"
+              echo "Not brought over: AI Studio changed these build toolchain files (Gradle wrapper, plugin versions, settings) or Fermata, and Minim keeps its own. A Gradle or AGP bump is done on dev on purpose:"
               echo "$tool_changes" | sed 's/^/- /'
+              if echo "$tool_changes" | grep -qx fermata; then
+                echo
+                echo "**AI Studio changed Fermata (fermata/).** Those changes were dropped. If you asked for them, make them on a branch and open a pull request with the \`fermata\` label (see RELEASING.md)."
+              fi
             fi
             echo
             echo "Tests, lint, a build check and the safety check run on this pull request. Merge only when they're green and you've tried the change."

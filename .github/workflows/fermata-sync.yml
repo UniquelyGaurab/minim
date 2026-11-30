@@ -1,0 +1,82 @@
+# Syncs fermata/ (a git subtree) with UniquelyGaurab/minim-fermata, run by hand from the Actions tab.
+# - pull: brings minim-fermata's main into fermata/ on a new branch and opens a pull request into
+#   main. Read it, add the "fermata" label, then merge.
+# - push: sends main's fermata/ history to minim-fermata's `from-minim` branch (never its main),
+#   so you can open a pull request there.
+# Push needs a deploy key with write access on minim-fermata, saved here as the secret
+# FERMATA_DEPLOY_KEY. The same commands work on any computer: see RELEASING.md.
+name: Sync Fermata
+
+on:
+  workflow_dispatch:
+    inputs:
+      direction:
+        description: pull (minim-fermata into Minim) or push (Minim's fermata/ to minim-fermata)
+        type: choice
+        options: [pull, push]
+        default: pull
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: fermata-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FERMATA_HTTPS: https://github.com/UniquelyGaurab/minim-fermata.git
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Pull minim-fermata into fermata/
+        if: inputs.direction == 'pull'
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags "$FERMATA_HTTPS" main
+          sha=$(git rev-parse FETCH_HEAD)
+          branch="fermata-pull-${sha::7}"
+          git checkout -b "$branch"
+          git subtree pull --prefix=fermata "$FERMATA_HTTPS" main -m "Fermata: pull minim-fermata ${sha::7}"
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then
+            echo "fermata/ already matches minim-fermata ${sha::7}." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git push --force origin "$branch"
+          {
+            echo "Brings minim-fermata [${sha::7}](https://github.com/UniquelyGaurab/minim-fermata/commit/$sha) into \`fermata/\` (git subtree pull)."
+            echo
+            echo "Changed Fermata files:"
+            git diff --stat origin/main HEAD -- fermata | tail -30 | sed 's/^/    /'
+            echo
+            echo "The Safety check fails until you add the \`fermata\` label. Read the diff first, above all anything in backup, sync, android or log."
+          } > body.md
+          gh pr create --base main --head "$branch" --title "Fermata: pull minim-fermata ${sha::7}" --body-file body.md
+          # Pull requests opened by this workflow don't start other workflows by themselves.
+          gh workflow run test-build.yml --ref "$branch"
+          gh workflow run pr-guard.yml --ref "$branch" -f base=main
+          echo "- Pull request opened from $branch; tests and the safety check started on it." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push fermata/ to minim-fermata's from-minim branch
+        if: inputs.direction == 'push'
+        env:
+          KEY: ${{ secrets.FERMATA_DEPLOY_KEY }}
+        run: |
+          set -eu
+          [ -n "$KEY" ] || { echo "::error::The secret FERMATA_DEPLOY_KEY (a write deploy key on minim-fermata) is missing."; exit 1; }
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/fermata && chmod 600 ~/.ssh/fermata
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/fermata -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git subtree push --prefix=fermata git@github.com:UniquelyGaurab/minim-fermata.git from-minim
+          rm -f ~/.ssh/fermata
+          echo "- Pushed to minim-fermata's \`from-minim\` branch. Open a pull request there: https://github.com/UniquelyGaurab/minim-fermata/compare/main...from-minim" >> "$GITHUB_STEP_SUMMARY"

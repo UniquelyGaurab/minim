@@ -195,12 +195,11 @@ Test builds and releases are built on GitHub with GitHub Actions: every push to 
 
 To build it yourself:
 
-You need JDK 17 and the Android SDK with platform 34 and build-tools 34.0.0. Minim Fermata is a git submodule, so fetch it too.
+You need JDK 17 and the Android SDK with platform 34 and build-tools 34.0.0. Minim Fermata comes with the clone, in `fermata/`.
 
 ```bash
 git clone https://github.com/UniquelyGaurab/minim.git
 cd minim
-git submodule update --init
 export ANDROID_HOME=/path/to/your/Android/Sdk
 ./gradlew assembleDebug
 ```
@@ -209,7 +208,7 @@ If you'd rather use `local.properties` than `ANDROID_HOME`, put the same `sdk.di
 
 The APK lands in `app/build/outputs/apk/debug/app-debug.apk`. Run the tests with `./gradlew testDebugUnitTest`, and Minim Fermata's own tests with `./gradlew test` inside `fermata/`.
 
-The submodule is pinned to one commit of [minim-fermata](https://github.com/UniquelyGaurab/minim-fermata), and Gradle builds it together with the app. If you see "The fermata submodule is missing", run `git submodule update --init`. No Firebase file, API key or other setup is needed.
+`fermata/` is a git subtree of [minim-fermata](https://github.com/UniquelyGaurab/minim-fermata): its files and history are part of this repo, and Gradle builds it together with the app. How to sync it with minim-fermata is in [RELEASING.md](RELEASING.md). No Firebase file, API key or other setup is needed.
 
 <details>
 <summary><b>Signing with your own key</b></summary>

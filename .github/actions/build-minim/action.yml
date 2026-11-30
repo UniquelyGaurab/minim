@@ -74,6 +74,13 @@ runs:
           echo "keyPassword=$KEY_PASS"
         } > keystore.properties
 
+    # Old backups must still restore: the format-1 .minim file (6.1.1 and older) and a format-2
+    # chain kept in fermata/core/src/test/resources/golden, plus the format-1 next to format-2 tests.
+    - name: Backup compatibility (old backups still restore)
+      shell: bash
+      working-directory: fermata
+      run: ./gradlew :core:test --tests 'com.minim.fermata.sync.GoldenBackupsTest' --tests 'com.minim.fermata.sync.LeanBackupsTest' --tests 'com.minim.fermata.sync.FolderBackupsTest'
+
     - name: Fermata tests
       shell: bash
       working-directory: fermata
