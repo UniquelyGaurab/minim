@@ -30,6 +30,12 @@ Google AI Studio works in its own private repo, [minim-studio](https://github.co
 
 `main` and `dev` can't be force-pushed or deleted.
 
+**The build toolchain is guarded.** The sync always keeps dev's copies of `gradlew` (executable), `gradlew.bat`, `gradle/wrapper/`, the root `build.gradle.kts` (plugin versions), `settings.gradle.kts`, `gradle.properties`, `.gitmodules` and the `fermata` submodule, and lists any it held back in the pull request. The Safety check fails if a pull request changes them or makes `gradlew` non-executable. A Gradle or AGP upgrade is a deliberate choice: make it on `dev` (with Fermata moved to the same AGP, since Gradle refuses two AGP versions in one build), or add the `toolchain` label to the pull request.
+
+## Toolchain
+
+Since 7.1.0: Gradle 9.3.1, Android Gradle Plugin 9.1.1 with its built-in Kotlin (2.2.10, no `kotlin-android` plugin), JDK 17. Fermata uses the same Gradle, AGP and Kotlin. `gradle.properties` sets `android.r8.strictFullModeForKeepRules=false`, so R8 keep rules mean what they did on AGP 8. On AGP 9, `test` runs only the debug unit tests (AGP 8 also ran release), so Fermata's count is 30 lower with the same tests.
+
 Without the `fermata` submodule (as in AI Studio), Gradle takes Fermata from JitPack at the commit in `fermataFallback` (settings.gradle.kts).
 
 AI Studio signs its own local builds with an auto-made `debug.keystore` in the project root (gitignored). The build file uses it only when there's no `keystore.properties`, so GitHub Actions always signs with Minim's key and the fingerprint check still fails on any other certificate.

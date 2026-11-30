@@ -2,7 +2,10 @@
 # AI Studio pushes to the private UniquelyGaurab/minim-studio repo. This copies its main branch
 # onto the `studio` branch here (as one commit on top of the dev commit it started from) and opens
 # or updates a pull request from `studio` into `dev`, then runs the tests and the safety check on it.
-# It never pushes to main or dev. Minim's own .github folder is always kept as it is on dev.
+# It never pushes to main or dev. Minim's own .github folder is always kept as it is on dev, and so
+# are the build toolchain files (Gradle wrapper, root plugin versions, settings and the Fermata
+# submodule): AI Studio's copies of those are never brought over, so only its app changes get through.
+# A toolchain bump (Gradle, AGP) is made on dev on purpose; the safety check fails if a PR tries one.
 # Reading the private repo uses a read-only deploy key on minim-studio (secret STUDIO_DEPLOY_KEY).
 name: Bring in AI Studio changes
 
@@ -27,7 +30,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: dev
           fetch-depth: 0
@@ -71,12 +74,23 @@ jobs:
           gh_changes=$(git diff --cached --name-only --diff-filter=AM "$base" -- .github ":(exclude).github/STUDIO.md" || true)
           git rm -rq --cached .github 2>/dev/null || true
           git read-tree --prefix=.github/ "$base:.github"
-          # If AI Studio simply couldn't import the Fermata submodule, keep it as it was.
-          # A stand-in fermata folder is kept, so the safety check flags it.
-          if [ -z "$(git ls-files --stage -- fermata .gitmodules)" ]; then
-            git update-index --add --cacheinfo "160000,$(git rev-parse "$base:fermata"),fermata"
-            git update-index --add --cacheinfo "100644,$(git rev-parse "$base:.gitmodules"),.gitmodules"
-          fi
+          # Keep Minim's build toolchain and Fermata wiring: AI Studio's copies are never brought over
+          # (7.1.0: an AI Studio sync bumped Gradle/AGP and dropped gradlew's executable bit, which broke
+          # the test build). Each protected path is put back exactly as it is in the dev commit,
+          # file modes included, and anything AI Studio added under them is dropped.
+          protected=(gradlew gradlew.bat gradle/wrapper build.gradle.kts settings.gradle.kts gradle.properties .gitmodules fermata)
+          tool_changes=""
+          for p in "${protected[@]}"; do
+            if ! git diff --cached --quiet "$base" -- "$p"; then
+              tool_changes+="$p"$'\n'
+              git rm -rqf --cached --ignore-unmatch -- "$p"
+              git ls-tree -r "$base" -- "$p" | git update-index --index-info
+            fi
+          done
+          # gradlew must always be executable, whatever the base says
+          [ -z "$(git ls-files -- gradlew)" ] || git update-index --chmod=+x gradlew
+          tool_changes=$(printf '%s' "$tool_changes" | sed '/^$/d')
+          [ -z "$tool_changes" ] || echo "Kept Minim's own toolchain files: $(echo $tool_changes)"
 
           tree=$(git write-tree)
           if [ "$tree" = "$(git rev-parse "$base^{tree}")" ]; then
@@ -123,6 +137,11 @@ jobs:
               echo
               echo "Not brought over: AI Studio changed these workflow files, and Minim keeps its own:"
               echo "$gh_changes" | sed 's/^/- /'
+            fi
+            if [ -n "$tool_changes" ]; then
+              echo
+              echo "Not brought over: AI Studio changed these build toolchain files (Gradle wrapper, plugin versions, settings, Fermata), and Minim keeps its own. A Gradle or AGP bump is done on dev on purpose:"
+              echo "$tool_changes" | sed 's/^/- /'
             fi
             echo
             echo "Tests, lint, a build check and the safety check run on this pull request. Merge only when they're green and you've tried the change."

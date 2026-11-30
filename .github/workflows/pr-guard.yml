@@ -6,6 +6,8 @@ name: Safety check
 on:
   pull_request:
     branches: [dev, main]
+    # labeled/unlabeled: the "toolchain" label (a deliberate Gradle/AGP bump) re-runs the check
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
     inputs:
       base:
@@ -21,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
@@ -31,6 +33,7 @@ jobs:
         env:
           BASE: ${{ github.base_ref || inputs.base || 'dev' }}
           HEAD_BRANCH: ${{ github.head_ref || github.ref_name }}
+          TOOLCHAIN_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'toolchain') }}
         run: |
           set -u
           mb=$(git merge-base "origin/$BASE" HEAD) || { echo "::error::This branch shares no history with $BASE, so it can't be checked."; exit 1; }
@@ -44,6 +47,11 @@ jobs:
           # 1. Keys and private files: checked on every pull request
           bad=$(echo "$added" | grep -iE '\.(jks|keystore|p12|pfx)$|(^|/)(keystore|signing)\.properties$|(^|/)google-services\.json$' || true)
           [ -z "$bad" ] || fail "It adds a signing key or private file ($(echo $bad)). Keys and Firebase files must never be in the repo."
+
+          # gradlew must stay executable on every branch (7.1.0: an AI Studio sync made it 100644,
+          # and the test build failed with exit code 126)
+          mode=$(git ls-tree HEAD gradlew | awk '{print $1}')
+          [ -z "$mode" ] || [ "$mode" = "100755" ] || fail "gradlew is no longer executable (mode $mode, should be 100755). Every build would fail with exit code 126. Fix: git update-index --chmod=+x gradlew"
 
           if [ "$HEAD_BRANCH" = "dev" ] && [ "$BASE" = "main" ]; then
             echo "dev into main (a release merge): version and build changes are expected, only keys are checked."
@@ -61,6 +69,13 @@ jobs:
             esac
             if git diff -U0 "$mb" HEAD -- settings.gradle.kts app/build.gradle.kts | grep -E '^[+-][^+-]' | grep -qiE 'fermata|includeBuild'; then
               fail "It changes how Fermata is included in the build (settings.gradle.kts or the Fermata dependency). Only Dev changes that."
+            fi
+
+            # 2b. Build toolchain: Gradle wrapper, root plugin versions (AGP, Kotlin) and settings.
+            # A bump is a deliberate choice: push it to dev, or add the "toolchain" label to the PR.
+            tc=$(echo "$files" | grep -xE 'gradlew|gradlew\.bat|gradle/wrapper/.*|build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties' || true)
+            if [ -n "$tc" ] && [ "$TOOLCHAIN_LABEL" != "true" ]; then
+              fail "It changes Minim's build toolchain ($(echo $tc)): the Gradle wrapper, the root plugin versions (AGP, Kotlin) or settings. AI Studio syncs must never do that; the sync keeps dev's copies. A Gradle or AGP upgrade is a deliberate choice: make it on dev (with Fermata on the same AGP), or add the 'toolchain' label to this pull request if it really is one."
             fi
 
             # 3. Signing, app ID and the build/release workflows
@@ -86,7 +101,7 @@ jobs:
           {
             echo "### Safety check"
             if [ ${#problems[@]} -eq 0 ]; then
-              echo "Nothing risky: no keys, no Fermata, signing, app ID, workflow or version changes."
+              echo "Nothing risky: no keys, no Fermata, toolchain, signing, app ID, workflow or version changes."
             else
               echo "This pull request changes things it shouldn't. Don't merge it as it is:"
               for p in "${problems[@]}"; do echo "- $p"; done

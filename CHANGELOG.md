@@ -20,6 +20,12 @@ Drift: an endless radio from your own taste, plus Smart Shuffle for playlists.
 - Long-press a playlist's Shuffle button to choose Smart Shuffle (remembered). It plays songs you haven't heard in a while sooner, keeps the same artist apart and gives your favourites a light nudge
 - It only changes the order: it never adds a song or leaves one out. Plain Shuffle is one long-press away
 
+**Build**
+- **New toolchain** (the one Google AI Studio uses): Gradle 9.3.1, Android Gradle Plugin 9.1.1 with built-in Kotlin 2.2.10, still JDK 17. Fermata moved to the same versions. Same package, signing key and update path
+- R8 keep rules keep their AGP 8 meaning (`android.r8.strictFullModeForKeepRules=false`), plus keep rules for Room's and WorkManager's reflectively made classes
+- **AI Studio can't change the toolchain any more.** Its syncs keep dev's Gradle wrapper (and `gradlew`'s executable bit), plugin versions, settings, `gradle.properties` and Fermata, and the Safety check fails a pull request that changes them
+- GitHub Actions moved to checkout v5, setup-java v5, setup-gradle v5, upload-artifact v6 and setup-python v6 (off Node 20)
+
 ## 7.0.0 (2026-11-18)
 
 Minim V7: a new Stats tab, Reprise stories for your day, week and month, the Haze theme, redesigned playlists, search filters and animated lyrics cards. This covers everything since 6.6.0, including the 6.7.0, 6.8.0 and 6.9.0 test builds (their notes are below).

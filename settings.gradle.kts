@@ -25,7 +25,7 @@ include(":app")
 // Fallback for copies without the submodule (for example Google AI Studio): Fermata is fetched
 // from JitPack, built from the same pinned commit. Keep fermataFallback equal to the submodule's
 // commit (the safety check warns when they differ). Real builds and GitHub Actions use the submodule.
-val fermataFallback = "b61134df49"
+val fermataFallback = "543fa24657"
 if (file("fermata/settings.gradle.kts").exists()) {
     includeBuild("fermata")
 } else {
