@@ -90,7 +90,7 @@ class FermataIntegrationTest {
             liked = lib.getLikedTracks().map { it.id }.sorted(),
             playlists = lib.getPlaylists().map { it.name to lib.getPlaylistTracks(it.id).map { t -> t.id } }.sortedBy { it.first },
             stats = lib.getAllTrackStats().map { it.toString() }.sorted(),
-            dayTotals = lib.getDayTotals(today - 1, today + 1),
+            dayTotals = lib.getDayTotals(Days.keyOf(System.currentTimeMillis() - 86_400_000L), Days.keyOf(System.currentTimeMillis() + 86_400_000L)),
             dayPlays = lib.getDayPlays(today).size,
         )
     }
