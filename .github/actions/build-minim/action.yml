@@ -77,7 +77,7 @@ runs:
     - name: Fermata tests
       shell: bash
       working-directory: fermata
-      run: ./gradlew test
+      run: ./gradlew test publishToMavenLocal
 
     - name: Minim tests and lint
       shell: bash
