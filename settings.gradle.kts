@@ -11,7 +11,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("https://jitpack.io") }
+        maven { url = uri("https://jitpack.io") }; mavenLocal()
     }
 }
 
@@ -24,4 +24,4 @@ include(":app")
 if (!file("fermata/settings.gradle.kts").exists()) {
     throw GradleException("The fermata submodule is missing. Run: git submodule update --init")
 }
-includeBuild("fermata")
+// includeBuild("fermata")
