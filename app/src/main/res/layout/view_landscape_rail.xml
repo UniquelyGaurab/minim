@@ -1,0 +1,258 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Compact shared left navigation rail for landscape mode (hidden in portrait).
+  Replaces the horizontal top tab rows across Home, Stories, Stats, Library and Search so
+  landscape screens reclaim vertical space while keeping a single lightweight view instance.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/landscape_rail"
+    android:layout_width="76dp"
+    android:layout_height="match_parent"
+    android:layout_gravity="start"
+    android:clickable="true"
+    android:focusable="false"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:id="@+id/rail_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingTop="14dp"
+        android:paddingBottom="14dp">
+
+        <!-- Top brand mark (Home, Stories, Search) or round search button (Stats, Library) -->
+        <FrameLayout
+            android:id="@+id/rail_top"
+            android:layout_width="match_parent"
+            android:layout_height="44dp">
+
+            <TextView
+                android:id="@+id/rail_logo"
+                style="@style/MinimText.Logo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:tag="text:fg"
+                android:text="@string/app_logo"
+                android:textSize="14sp" />
+
+            <FrameLayout
+                android:id="@+id/rail_search"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_gravity="center"
+                android:background="@drawable/shape_pill"
+                android:clickable="true"
+                android:contentDescription="@string/search_button_desc"
+                android:focusable="true"
+                android:tag="fill:fg"
+                android:visibility="gone">
+
+                <ImageView
+                    android:layout_width="15dp"
+                    android:layout_height="15dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_search"
+                    android:tag="tint:bg" />
+            </FrameLayout>
+        </FrameLayout>
+
+        <!-- Vertical tab list -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <!-- Home -->
+            <FrameLayout
+                android:id="@+id/rail_tab_home"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:minHeight="48dp">
+
+                <View
+                    android:id="@+id/rail_line_home"
+                    android:layout_width="3dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="start|center_vertical"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/shape_underline"
+                    android:tag="fill:fg"
+                    android:visibility="invisible" />
+
+                <TextView
+                    android:id="@+id/rail_label_home"
+                    style="@style/MinimText.Tab"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:tag="text:fg"
+                    android:text="@string/tab_home"
+                    android:textSize="13sp" />
+            </FrameLayout>
+
+            <!-- Tapes (Stories) -->
+            <FrameLayout
+                android:id="@+id/rail_tab_stories"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:minHeight="48dp">
+
+                <View
+                    android:id="@+id/rail_line_stories"
+                    android:layout_width="3dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="start|center_vertical"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/shape_underline"
+                    android:tag="fill:fg"
+                    android:visibility="invisible" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/rail_label_stories"
+                        style="@style/MinimText.Tab"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:tag="text:fg"
+                        android:text="@string/tab_stories"
+                        android:textSize="13sp" />
+
+                    <View
+                        android:id="@+id/rail_stories_new"
+                        android:layout_width="5dp"
+                        android:layout_height="5dp"
+                        android:layout_marginStart="3dp"
+                        android:background="@drawable/shape_pill"
+                        android:tag="fill:fg"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </FrameLayout>
+
+            <!-- Stats -->
+            <FrameLayout
+                android:id="@+id/rail_tab_stats"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:minHeight="48dp">
+
+                <View
+                    android:id="@+id/rail_line_stats"
+                    android:layout_width="3dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="start|center_vertical"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/shape_underline"
+                    android:tag="fill:fg"
+                    android:visibility="invisible" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/rail_label_stats"
+                        style="@style/MinimText.Tab"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:tag="text:fg"
+                        android:text="@string/tab_stats"
+                        android:textSize="13sp" />
+
+                    <View
+                        android:id="@+id/rail_stats_new"
+                        android:layout_width="5dp"
+                        android:layout_height="5dp"
+                        android:layout_marginStart="3dp"
+                        android:background="@drawable/shape_pill"
+                        android:tag="fill:fg"
+                        android:visibility="gone" />
+
+                    <View
+                        android:id="@+id/rail_stats_dot"
+                        android:layout_width="5dp"
+                        android:layout_height="5dp"
+                        android:layout_marginStart="3dp"
+                        android:background="@drawable/shape_pill"
+                        android:tag="fill:fg"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </FrameLayout>
+
+            <!-- Library -->
+            <FrameLayout
+                android:id="@+id/rail_tab_library"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:minHeight="48dp">
+
+                <View
+                    android:id="@+id/rail_line_library"
+                    android:layout_width="3dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="start|center_vertical"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/shape_underline"
+                    android:tag="fill:fg"
+                    android:visibility="invisible" />
+
+                <TextView
+                    android:id="@+id/rail_label_library"
+                    style="@style/MinimText.Tab"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:tag="text:fg"
+                    android:text="@string/tab_library"
+                    android:textSize="13sp" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- Profile / Settings avatar anchored at bottom -->
+        <com.minim.music.ui.AvatarView
+            android:id="@+id/rail_gear"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:clickable="true"
+            android:contentDescription="@string/settings"
+            android:focusable="true"
+            android:padding="10dp" />
+    </LinearLayout>
+
+    <!-- Hairline edge separating the rail from content -->
+    <View
+        android:id="@+id/rail_divider"
+        android:layout_width="1dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:alpha="0.10"
+        android:importantForAccessibility="no"
+        android:tag="fill:fg"
+        android:background="@drawable/shape_underline" />
+</FrameLayout>

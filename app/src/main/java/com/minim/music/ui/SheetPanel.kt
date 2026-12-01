@@ -32,6 +32,13 @@ class SheetPanel @JvmOverloads constructor(
 
     var listener: Listener? = null
     var maxHeightFraction = 0.88f
+    /** Optional max width in pixels (0 = full parent width; set in landscape so sheets stay readable). */
+    var maxWidthPx = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
     /** The scrollable child; a drag only starts when it can't scroll up any more. */
     var scrollChild: View? = null
 
@@ -47,10 +54,14 @@ class SheetPanel @JvmOverloads constructor(
         val size = MeasureSpec.getSize(heightMeasureSpec)
         val parentH = (parent as? View)?.height ?: 0
         val base = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) parentH else size
-        val spec = if (base > 0) {
+        val hSpec = if (base > 0) {
             MeasureSpec.makeMeasureSpec((base * maxHeightFraction).toInt(), MeasureSpec.AT_MOST)
         } else heightMeasureSpec
-        super.onMeasure(widthMeasureSpec, spec)
+        val wSize = MeasureSpec.getSize(widthMeasureSpec)
+        val wSpec = if (maxWidthPx > 0 && (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED || wSize > maxWidthPx)) {
+            MeasureSpec.makeMeasureSpec(maxWidthPx, MeasureSpec.EXACTLY)
+        } else widthMeasureSpec
+        super.onMeasure(wSpec, hSpec)
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {

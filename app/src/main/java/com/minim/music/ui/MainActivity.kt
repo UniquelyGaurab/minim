@@ -261,6 +261,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var npArtist: TextView
     private lateinit var npControls: Controls
 
+    private lateinit var landscapeUi: LandscapeController
+    private lateinit var driftUi: DriftUiController
+
 
     private lateinit var queueEmpty: View
 
@@ -470,6 +473,7 @@ class MainActivity : AppCompatActivity() {
         if (::fsLyrics.isInitialized) fsLyrics.setHostVisible(true)
         // v4.9.9: the Now Playing lyric line's Flow frames too
         if (::npLyric.isInitialized) npLyric.setHostVisible(true)
+        if (::driftUi.isInitialized) driftUi.setHostVisible(true)
         // 5.8.2: the recap's song carries on with the story
         recapMusic?.resume()
         // v4.9.8: an app open (cold start, or the app back from the background, even into a new
@@ -544,6 +548,7 @@ class MainActivity : AppCompatActivity() {
         // v4.9.8 part 4: no Flow frames in the background
         if (::fsLyrics.isInitialized) fsLyrics.setHostVisible(false)
         if (::npLyric.isInitialized) npLyric.setHostVisible(false)
+        if (::driftUi.isInitialized) driftUi.setHostVisible(false)
         // 5.8.2: no recap song in the background
         recapMusic?.pause()
         // v4.9: save what's been heard so far right away (the app may be closed from here)
@@ -557,6 +562,11 @@ class MainActivity : AppCompatActivity() {
         if (showingCrashReport) return
         // uiMode changes are handled here (no restart): keep the app's own Light/Dark choice
         animatePaletteTo(appPal())
+        root.post {
+            syncLandscapeLayout()
+            if (::homeMini.isInitialized) fitHomePill(animate = false)
+            renderGreeting(animate = false)
+        }
     }
 
     private fun bindViews() {
@@ -585,6 +595,12 @@ class MainActivity : AppCompatActivity() {
             Tab.LIBRARY to TopRow(findViewById(R.id.library_top))
         )
         searchRow = TopRow(findViewById(R.id.search_top))
+        landscapeUi = LandscapeController(
+            root = root,
+            rail = LandscapeRail(findViewById(R.id.landscape_rail)),
+            portraitTopRows = allRows.map { it.root },
+            onListHeaderChanged = { syncListHeader() }
+        )
 
         homeListening = findViewById(R.id.home_listening)
         homeMini = Mini(findViewById(R.id.home_mini), findViewById(R.id.home_mini_actions))
@@ -686,6 +702,42 @@ class MainActivity : AppCompatActivity() {
         searchRow.gear.setOnClickListener { v -> openSettings(from = v) }
         PressScale.apply(searchRow.gear)
         fitTopRows()
+        setupLandscapeRail()
+    }
+
+    private fun setupLandscapeRail() {
+        if (!::landscapeUi.isInitialized) return
+        val r = landscapeUi.rail
+        r.tabHome.setOnClickListener { if (isSearchOpen) leaveSearchFor(it, Tab.HOME) else switchTabByHand(it, Tab.HOME) }
+        r.tabStories.setOnClickListener { if (isSearchOpen) leaveSearchFor(it, Tab.STORIES) else switchTabByHand(it, Tab.STORIES) }
+        r.tabStats.setOnClickListener { if (isSearchOpen) leaveSearchFor(it, Tab.STATS) else switchTabByHand(it, Tab.STATS) }
+        r.tabLibrary.setOnClickListener { if (isSearchOpen) leaveSearchFor(it, Tab.LIBRARY) else switchTabByHand(it, Tab.LIBRARY) }
+        r.search.setOnClickListener { openSearch(it) }
+        r.gear.setOnClickListener { v -> openSettings(from = v) }
+        PressScale.apply(r.gear)
+        syncRailChrome()
+    }
+
+    private fun syncRailChrome() {
+        if (!::landscapeUi.isInitialized) return
+        val showLogo = isSearchOpen || com.minim.music.data.stories.TopRowBranding.showsLogo(tab.name)
+        val showSearch = !isSearchOpen && (tab == Tab.STATS || tab == Tab.LIBRARY)
+        landscapeUi.rail.setActive(tab.ordinal, showLogo = showLogo, showSearch = showSearch)
+        val prefs = app.preferences
+        val showStoriesNew = !prefs.storiesTabSeen
+        val showStatsNew = !prefs.statsTabSeen
+        val showStatsDot = !showStatsNew && RecapRules.showDot(recapStats?.day, prefs.recapViewedDay)
+        landscapeUi.rail.syncBadges(showStoriesNew, showStatsNew, showStatsDot)
+    }
+
+    private fun syncLandscapeLayout() {
+        if (!::landscapeUi.isInitialized) return
+        val settingsCovers = isSettingsOpen && !(::settingsReveal.isInitialized && settingsReveal.isClosing)
+        val showRail = !(isListOpen || isShelfOpen || isArtistOpen || isImportReviewOpen ||
+            isNowPlayingOpen || isLyricsOpen || isQueueOpen || settingsCovers || isWelcomeOpen)
+        val hasTrack = app.playbackController.uiState.value.currentTrack != null
+        landscapeUi.apply(showRailForCurrentScreen = showRail, homeHasTrack = hasTrack)
+        syncRailChrome()
     }
 
     /**
@@ -962,8 +1014,10 @@ class MainActivity : AppCompatActivity() {
     private fun animateTabChange(from: Tab, to: Tab) {
         // 5.8.5 u57: the tabs slide when the left item changes width (before the line glides, so
         // the line's start is measured on the row as it is drawn)
-        slideTopRow(from, to)
-        glideTabLine(from, to)
+        if (!(::landscapeUi.isInitialized && landscapeUi.isLandscape)) {
+            slideTopRow(from, to)
+            glideTabLine(from, to)
+        }
 
         val outScreen = screenOf(from) as? ViewGroup
         val inScreen = screenOf(to) as? ViewGroup
@@ -1070,7 +1124,8 @@ class MainActivity : AppCompatActivity() {
     private fun liftTabOut(screen: ViewGroup) {
         screen.translationZ = 0f
         screen.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-        topRowIn(screen)?.visibility = View.VISIBLE
+        topRowIn(screen)?.visibility =
+            if (::landscapeUi.isInitialized && landscapeUi.isLandscape) View.GONE else View.VISIBLE
     }
 
     private fun topRowIn(screen: ViewGroup): View? = topRows.firstOrNull { it.second.root.parent === screen }?.second?.root
@@ -1140,6 +1195,13 @@ class MainActivity : AppCompatActivity() {
         setShown(homeListening, hasTrack, playbackChanged)
         setShown(homeMini.root, hasTrack, playbackChanged)
         setShown(homeMini.actions, hasTrack, playbackChanged)
+        syncLandscapeLayout()
+        if (::driftUi.isInitialized) {
+            driftUi.setScreenVisibility(
+                homeShown = !coveredByPlayer && !onScreenThatFloats && !isWelcomeOpen,
+                nowPlayingShown = isNowPlayingOpen && !isLyricsOpen
+            )
+        }
         syncGreetingRotation()
         checkRecapPopup()
     }
@@ -1833,7 +1895,13 @@ class MainActivity : AppCompatActivity() {
         val base = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, GREETING_SP, metrics)
         val smallest = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, GREETING_MIN_SP, metrics)
         homeGreeting.setTextSize(TypedValue.COMPLEX_UNIT_PX, base)
-        val available = metrics.widthPixels - dp(64f) - homeGreeting.paddingStart - homeGreeting.paddingEnd
+        val hasTrack = app.playbackController.uiState.value.currentTrack != null
+        val greetWidth = if (::landscapeUi.isInitialized && landscapeUi.isLandscape) {
+            landscapeUi.homeGreetingAvailableWidthPx(hasTrack)
+        } else {
+            metrics.widthPixels
+        }
+        val available = greetWidth - dp(64f) - homeGreeting.paddingStart - homeGreeting.paddingEnd
         val widest = maxOf(homeGreeting.paint.measureText(l1), homeGreeting.paint.measureText(l2))
         if (widest > available && available > 0f) {
             homeGreeting.setTextSize(TypedValue.COMPLEX_UNIT_PX, maxOf(smallest, base * available / widest * 0.98f))
@@ -1862,7 +1930,12 @@ class MainActivity : AppCompatActivity() {
         )
         // 5.7.0 u45: at most the screen less MiniPill.SIDE_MARGIN_DP on each side (was 85% of it),
         // the same clear space the floating pill keeps from the edges
-        val target = MiniPill.homeWidth(fixed + textW + 4 * d, metrics.widthPixels, d, PILL_MIN_DP)
+        val availWidth = if (::landscapeUi.isInitialized && landscapeUi.isLandscape) {
+            landscapeUi.homeMiniAvailableWidthPx()
+        } else {
+            metrics.widthPixels
+        }
+        val target = MiniPill.homeWidth(fixed + textW + 4 * d, availWidth, d, PILL_MIN_DP)
         val lp = m.root.layoutParams
         val current = if (lp.width > 0) lp.width else m.root.width
         pillWidthAnimator?.cancel()
@@ -2062,6 +2135,11 @@ class MainActivity : AppCompatActivity() {
     private var searchLeave: ValueAnimator? = null
 
     private fun prepareSearchRow() {
+        if (::landscapeUi.isInitialized && landscapeUi.isLandscape) {
+            searchBehind = null
+            searchRowDx = 0f
+            return
+        }
         val behind = if (isListOpen || isShelfOpen || isArtistOpen || isImportReviewOpen) null else rowOf(tab)
         if (searchBehind != null && searchBehind !== behind) restoreSearchBehind()
         searchBehind = behind
@@ -2144,7 +2222,7 @@ class MainActivity : AppCompatActivity() {
         }
         val from = tab
         showTab(target, animate = false)
-        if (!animationsOn() || !root.isShown) {
+        if (!animationsOn() || !root.isShown || (::landscapeUi.isInitialized && landscapeUi.isLandscape)) {
             screenSearch.visibility = View.GONE
             settleSearchRow()
             updateChrome()
@@ -3342,9 +3420,13 @@ class MainActivity : AppCompatActivity() {
         artistToneScroll = scroll
         val viewW = (if (artistHeader.width > 0) artistHeader.width else resources.displayMetrics.widthPixels)
             .coerceAtLeast(1)
-        val viewH = viewW + statusInset
+        val viewH = (
+            if (artistHeader.height > 0) artistHeader.height
+            else if (artistHeader.maxHeightPx > 0) minOf(viewW, artistHeader.maxHeightPx) + statusInset
+            else viewW + statusInset
+            ).coerceAtLeast(1)
         val inset = statusInset.toFloat() / viewH
-        val below = inset + 0.20f * viewW / viewH
+        val below = inset + 0.20f * minOf(viewW, (viewH - statusInset).coerceAtLeast(1)) / viewH
         val shift = scroll.toFloat() / viewH
         val y0 = inset + shift
         val y1 = below + shift
@@ -3385,10 +3467,14 @@ class MainActivity : AppCompatActivity() {
     private fun readPhotoTones(bmp: android.graphics.Bitmap) {
         val viewW = (if (artistHeader.width > 0) artistHeader.width else resources.displayMetrics.widthPixels)
             .coerceAtLeast(1)
-        val viewH = viewW + statusInset
+        val viewH = (
+            if (artistHeader.height > 0) artistHeader.height
+            else if (artistHeader.maxHeightPx > 0) minOf(viewW, artistHeader.maxHeightPx) + statusInset
+            else viewW + statusInset
+            ).coerceAtLeast(1)
         val inset = statusInset.toFloat() / viewH
-        // "minim" and the pill sit in the top 20% of the square below the status bar, as before
-        val below = inset + 0.20f * viewW / viewH
+        // "minim" and the pill sit in the top 20% of the banner below the status bar
+        val below = inset + 0.20f * minOf(viewW, (viewH - statusInset).coerceAtLeast(1)) / viewH
         statusOnLight = statusInset > 0 && isAreaLight(bmp, viewW, viewH, 0.0f, 1.0f, 0f, inset)
         logoOnLight = isAreaLight(bmp, viewW, viewH, 0.0f, 0.45f, inset, below)
         searchOnLight = isAreaLight(bmp, viewW, viewH, 0.55f, 1.0f, inset, below)
@@ -3523,7 +3609,7 @@ class MainActivity : AppCompatActivity() {
                     screenFsLyrics.layoutParams = lp
                 }
             }
-            if (::fsLyrics.isInitialized) fsLyrics.setInsets(bars.top, bars.bottom)
+            if (::fsLyrics.isInitialized) fsLyrics.setInsets(bars.top, bars.bottom, bars.left, bars.right)
             margins(artistStatusScrim, 0, bars.top)
             margins(artistLogo, artistLogoBaseTop + bars.top)
             applySheetInsets(bars, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
@@ -3533,6 +3619,7 @@ class MainActivity : AppCompatActivity() {
             margins(artistSearch, artistSearchBaseTop + bars.top)
             artistHeader.extraTop = bars.top
             updateArtistScrim()
+            syncLandscapeLayout()
             insets
         }
         // Screens open and close by visibility; keep the status bar right whenever they change
@@ -5373,9 +5460,13 @@ class MainActivity : AppCompatActivity() {
         }
         applyNpLyricMode()
         setupControls(npControls)
-        // Art at 73% of the width (as before); smaller only if the screen is too short for it all
+        // Adaptive editorial layout: large cover in portrait, two-pane split in landscape
         root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
-            if (r - l != or - ol || b - t != ob - ot) root.post { fitNowPlaying() }
+            if (r - l != or - ol || b - t != ob - ot) root.post {
+                syncLandscapeLayout()
+                if (::homeMini.isInitialized) fitHomePill(animate = false)
+                renderGreeting(animate = false)
+            }
         }
 
         // Album-art gestures (each can be changed or turned off in Settings)
@@ -5423,43 +5514,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Now Playing sizing: art and controls keep 73% of the width like before. On a short screen
-     * the art alone gets smaller so everything still fits; the Space views share what is left.
+     * Now Playing sizing: portrait bottom-anchored editorial layout or landscape 2-pane split.
      */
     private fun fitNowPlaying() {
-        val group = npContent as? ViewGroup ?: return
-        // The space inside the root's system-bar padding (the window draws behind the bars)
-        val w = root.width - root.paddingLeft - root.paddingRight
-        val h = root.height - root.paddingTop - root.paddingBottom
-        if (w <= 0 || h <= 0) return
-        val wanted = (w * 0.73f).roundToInt()
-        var used = group.paddingTop + group.paddingBottom
-        val widthSpec = View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.AT_MOST)
-        val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        for (i in 0 until group.childCount) {
-            val child = group.getChildAt(i)
-            if (child === npArt || child.visibility == View.GONE) continue
-            val lp = child.layoutParams as ViewGroup.MarginLayoutParams
-            used += lp.topMargin + lp.bottomMargin
-            used += if (child is android.widget.Space || lp.height > 0) {
-                lp.height.coerceAtLeast(0)
-            } else {
-                child.measure(widthSpec, heightSpec)
-                child.measuredHeight
-            }
-        }
-        val size = minOf(wanted, h - used).coerceAtLeast(dp(150f).roundToInt())
-        val artLp = npArt.layoutParams
-        if (artLp.width != size || artLp.height != size) {
-            artLp.width = size
-            artLp.height = size
-            npArt.layoutParams = artLp
-        }
-        val cLp = npControlsRoot.layoutParams
-        if (cLp.width != wanted) {
-            cLp.width = wanted
-            npControlsRoot.layoutParams = cLp
-        }
+        if (::landscapeUi.isInitialized) landscapeUi.fitNowPlaying()
     }
 
     /** v4.9.8: the full screen lyrics mode (replaces the old lyrics screen). */
@@ -5764,7 +5822,7 @@ class MainActivity : AppCompatActivity() {
             title = npTitle,
             artist = npArtist,
             heart = npControls.like,
-            header = listOf(findViewById<View>(R.id.np_back).parent as View, findViewById(R.id.np_vibing)),
+            header = listOf(findViewById<View>(R.id.np_back).parent as View, findViewById(R.id.np_status_slot)),
             lyric = npLyric,
             controls = fadingControls,
             pills = findViewById(R.id.np_pill_row),
@@ -6578,6 +6636,13 @@ class MainActivity : AppCompatActivity() {
                 launch { app.playbackController.lyricsState.collect { renderLyrics(it) } }
                 launch { app.playbackController.captionChoice.collect { renderCaptionPill(it) } }
                 launch { app.playbackController.captionsOn.collect { renderNpCc() } }
+                launch {
+                    app.playbackController.driftActive.collect { active ->
+                        val track = app.playbackController.uiState.value.currentTrack
+                        val story = track != null && com.minim.music.data.stories.StoryTracks.isStory(track)
+                        if (::driftUi.isInitialized) driftUi.update(active, story, app.playbackController.driftExplore)
+                    }
+                }
                 // v4.9.6: update download progress / done / failed
                 launch { app.updates.state.collect { onUpdateFlowState(it) } }
                 launch { app.database.likedIds.collect { renderLikes(it); greetingFactsAt = 0L } }
@@ -6683,6 +6748,9 @@ class MainActivity : AppCompatActivity() {
             renderedTrackId = null
             homeMini.sweep?.clear()
             floatMini.sweep?.clear()
+            if (::driftUi.isInitialized) {
+                driftUi.update(app.playbackController.driftActive.value, false, app.playbackController.driftExplore)
+            }
             if (isNowPlayingOpen || isLyricsOpen || isQueueOpen) {
                 closeQueue()
                 collapseNowPlaying()
@@ -6703,11 +6771,13 @@ class MainActivity : AppCompatActivity() {
         textFade.set(npArtist, track.artist, fadeText)
         // 5.7.0 u44: "You're listening to" for a stories upload, "You're vibing to" for songs
         // (only the text changes while Now Playing is closed: its opening motion owns the alpha)
-        // 7.1.0: "You're listening to Drift" while Drift picks the songs
-        val drifting = app.playbackController.driftActive.value && !com.minim.music.data.stories.StoryTracks.isStory(track)
-        val vibe = getString(if (drifting) R.string.drift_listening else com.minim.music.data.stories.NowPlayingLabel.forTrack(track))
+        val isStory = com.minim.music.data.stories.StoryTracks.isStory(track)
+        val vibe = getString(com.minim.music.data.stories.NowPlayingLabel.forTrack(track))
         if (npVibing.text.toString() != vibe) {
             if (isNowPlayingOpen) textFade.set(npVibing, vibe, fadeText) else npVibing.text = vibe
+        }
+        if (::driftUi.isInitialized) {
+            driftUi.update(app.playbackController.driftActive.value, isStory, app.playbackController.driftExplore)
         }
         // 5.7.0 u46: the CC button and captions mode, for stories uploads only
         val story = com.minim.music.data.stories.NowPlayingCaptions.showCcButton(track)
@@ -7675,6 +7745,7 @@ class MainActivity : AppCompatActivity() {
             prefs.storiesTabSeen = true
             for (row in allRows) row.storiesNew.visibility = View.GONE
             fitTopRows()
+            syncRailChrome()
         }
         if (::storiesScreen.isInitialized) storiesScreen.onShown()
     }
@@ -7701,6 +7772,7 @@ class MainActivity : AppCompatActivity() {
             row.statsNew.visibility = if (showNew) View.VISIBLE else View.GONE
             row.statsDot.visibility = if (showDot) View.VISIBLE else View.GONE
         }
+        syncRailChrome()
     }
 
     /** The recap's top artist photo: cached, else found like the Artist page finds it. */
@@ -8064,8 +8136,9 @@ class MainActivity : AppCompatActivity() {
     private fun applyTakeoverColors() {
         val homePal = takeoverHomePal ?: return
         val t = takeoverT.coerceIn(0f, 1f)
-        // 5.5.2: during a festival theme it blends from the wallpaper's colours, not the album's
-        Painter.paint(screenHome, homeBasePal().lerp(homePal, t))
+        val mergedHomePal = homeBasePal().lerp(homePal, t)
+        Painter.paint(screenHome, mergedHomePal)
+        if (::driftUi.isInitialized) driftUi.applyPalette(pal, mergedHomePal)
         themePillPal?.let { if (it != themeHomePal) Painter.paint(homeSearch, it.lerp(homePal, t)) }
         takeoverMiniPal?.let {
             val miniPal = miniBasePal().lerp(it, t)
@@ -8291,9 +8364,11 @@ class MainActivity : AppCompatActivity() {
         val tp = themeHomePal
         if (tp == null) {
             Painter.paintBg(screenHome, pal)
+            if (::driftUi.isInitialized) driftUi.applyPalette(pal, null)
             return
         }
         Painter.paint(screenHome, tp)
+        if (::driftUi.isInitialized) driftUi.applyPalette(pal, tp)
         themePillPal?.let { Painter.paint(homeSearch, it) }
         // The mini player keeps the song's colours (it grows into Now Playing)
         Painter.paint(homeMini.root, pal)
@@ -9894,6 +9969,7 @@ class MainActivity : AppCompatActivity() {
         // v4.9.3: a takeover on Home keeps its colours through a song change
         // (5.5.2: so does the festival wallpaper's Home)
         if (isTakeoverActive || themeHomePal != null) applyHomeOverrides()
+        else if (::driftUi.isInitialized) driftUi.applyPalette(p, null)
         // 5.2.0: the Gemini chat crossfades with everything else (Painter covers its tagged views)
         if (::geminiChat.isInitialized) geminiChat.onPalette(p)
         // v4.9.8: the full screen lyrics keep their see-through nav bar through a song change
@@ -11959,7 +12035,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun avatars(): List<AvatarView> = allRows.map { it.gear } + findViewById<AvatarView>(R.id.profile_photo)
+    private fun avatars(): List<AvatarView> = buildList {
+        addAll(allRows.map { it.gear })
+        if (::landscapeUi.isInitialized) add(landscapeUi.rail.gear)
+        add(findViewById(R.id.profile_photo))
+    }
 
     private fun setAvatarPhoto(bitmap: android.graphics.Bitmap?, animate: Boolean) {
         for (a in avatars()) a.setPhoto(bitmap, animate)
@@ -11989,10 +12069,23 @@ class MainActivity : AppCompatActivity() {
     // ---- 7.1.0: Drift and Smart Shuffle ------------------------------------------------------------
 
     private fun setupDrift() {
+        driftUi = DriftUiController(
+            root = root,
+            animationsOn = { animationsOn() },
+            onBadgeTap = { v ->
+                haptic(v)
+                showDriftSheet()
+            }
+        )
+        driftUi.applyPalette(pal, if (isTakeoverActive) null else themeHomePal)
+        val currentTrack = app.playbackController.uiState.value.currentTrack
+        val isStory = currentTrack != null && com.minim.music.data.stories.StoryTracks.isStory(currentTrack)
+        driftUi.update(app.playbackController.driftActive.value, isStory, app.playbackController.driftExplore)
+
         findViewById<View>(R.id.home_drift)?.setOnClickListener { v ->
             haptic(v)
             val pc = app.playbackController
-            // Drifting already: the pill opens the dial instead of starting over
+            // Drifting already: the pill opens the dial & Stop Drift sheet instead of starting over
             if (pc.driftActive.value) { showDriftSheet(); return@setOnClickListener }
             pc.startDrift { ok ->
                 if (ok) return@startDrift
@@ -12002,20 +12095,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun driftDialLabel(): String {
-        val v = app.playbackController.driftExplore
-        return when {
-            v < 0.45f -> getString(R.string.drift_comfort)
-            v > 0.55f -> getString(R.string.drift_explore)
-            else -> getString(R.string.drift_dial_mid)
+    private fun driftDialLabel(value: Float = app.playbackController.driftExplore): String =
+        when (DriftUiLogic.dialMode(value)) {
+            DriftUiLogic.DialMode.COMFORT -> getString(R.string.drift_comfort)
+            DriftUiLogic.DialMode.BALANCED -> getString(R.string.drift_dial_mid)
+            DriftUiLogic.DialMode.EXPLORE -> getString(R.string.drift_explore)
         }
-    }
 
-    /** The one Drift control: Comfort (familiar favourites) to Explore (new finds). */
+    /** The Drift sheet: Comfort-to-Explore dial with live mode readout plus Stop Drift when active. */
     private fun showDriftSheet() {
         val pc = app.playbackController
+        val active = pc.driftActive.value
+        val heading = getString(if (active) R.string.drift_drifting else R.string.drift_pill)
+        fun dialSub(v: Float) = "${driftDialLabel(v)} · ${getString(R.string.drift_sheet_sub)}"
+
         openSheet { box ->
-            sheetHeading(box, getString(R.string.drift_pill), getString(R.string.drift_sheet_sub), wrapSub = true)
+            sheetHeading(box, heading, dialSub(pc.driftExplore), wrapSub = true)
+            val subView = box.findViewById<TextView>(R.id.sheet_heading_sub)
             val row = android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
@@ -12035,9 +12131,13 @@ class MainActivity : AppCompatActivity() {
                 thumbTintList = android.content.res.ColorStateList.valueOf(pal.fg)
                 progressBackgroundTintList = android.content.res.ColorStateList.valueOf(pal.muted)
                 setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s: android.widget.SeekBar?, p: Int, fromUser: Boolean) {}
+                    override fun onProgressChanged(s: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
+                        val dial = p / 100f
+                        subView?.text = dialSub(dial)
+                        if (::driftUi.isInitialized) driftUi.updateDial(dial)
+                    }
                     override fun onStartTrackingTouch(s: android.widget.SeekBar?) {}
-                    // Only on release, so the next picks are chosen once
+                    // Only commit on release, so the next picks are chosen once
                     override fun onStopTrackingTouch(s: android.widget.SeekBar?) {
                         val p = s?.progress ?: return
                         // A soft snap to the middle
@@ -12045,6 +12145,8 @@ class MainActivity : AppCompatActivity() {
                         if (v != p) s.progress = v
                         haptic(s)
                         pc.driftExplore = v / 100f
+                        subView?.text = dialSub(pc.driftExplore)
+                        if (::driftUi.isInitialized) driftUi.updateDial(pc.driftExplore)
                     }
                 })
             }
@@ -12054,6 +12156,13 @@ class MainActivity : AppCompatActivity() {
             })
             row.addView(label(getString(R.string.drift_explore)))
             box.addView(row)
+            if (active) {
+                sheetAction(box, R.drawable.ic_close, getString(R.string.drift_stop), outlined = true) {
+                    pc.stopDrift()
+                    closeSheet()
+                    showNote(getString(R.string.drift_stopped_note))
+                }
+            }
         }
     }
 

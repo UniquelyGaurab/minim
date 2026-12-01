@@ -39,8 +39,16 @@
             android:orientation="vertical"
             android:paddingBottom="2dp">
 
+        <!-- Adaptive wrapper: vertical in portrait, horizontal (compact cover beside title/pills) in landscape -->
+        <LinearLayout
+            android:id="@+id/list_header_body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
         <!-- 6.8.0: the cover (same rounded square as the Library tiles); share and "+ Add songs" top right -->
         <LinearLayout
+            android:id="@+id/list_cover_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginStart="36dp"
@@ -55,6 +63,7 @@
                 android:importantForAccessibility="no" />
 
             <View
+                android:id="@+id/list_cover_spacer"
                 android:layout_width="0dp"
                 android:layout_height="1dp"
                 android:layout_weight="1" />
@@ -92,42 +101,58 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <FrameLayout
+        <LinearLayout
+            android:id="@+id/list_header_meta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/list_title_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginStart="36dp"
             android:layout_marginTop="16dp"
-            android:layout_marginEnd="24dp">
+            android:layout_marginEnd="24dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/list_title"
-                style="@style/MinimText.Bold"
-                android:layout_width="match_parent"
+            <FrameLayout
+                android:id="@+id/list_title_wrap"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:singleLine="true"
-                android:tag="text:fg"
-                android:textSize="22sp" />
+                android:layout_weight="1">
 
-            <EditText
-                android:id="@+id/list_title_edit"
-                style="@style/MinimText.Bold"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="@null"
-                android:hint="@string/rename_hint"
-                android:imeOptions="actionDone"
-                android:importantForAutofill="no"
-                android:inputType="textCapSentences"
-                android:maxLength="40"
-                android:padding="0dp"
-                android:selectAllOnFocus="true"
-                android:singleLine="true"
-                android:tag="text:fg"
-                android:textCursorDrawable="@null"
-                android:textSize="22sp"
-                android:visibility="gone" />
-        </FrameLayout>
+                <TextView
+                    android:id="@+id/list_title"
+                    style="@style/MinimText.Bold"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:tag="text:fg"
+                    android:textSize="22sp" />
+
+                <EditText
+                    android:id="@+id/list_title_edit"
+                    style="@style/MinimText.Bold"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@null"
+                    android:hint="@string/rename_hint"
+                    android:imeOptions="actionDone"
+                    android:importantForAutofill="no"
+                    android:inputType="textCapSentences"
+                    android:maxLength="40"
+                    android:padding="0dp"
+                    android:selectAllOnFocus="true"
+                    android:singleLine="true"
+                    android:tag="text:fg"
+                    android:textCursorDrawable="@null"
+                    android:textSize="22sp"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
 
         <!-- 5.3.2: "from [logo] · 25 songs"; the logo is tinted with the app colour -->
         <LinearLayout
@@ -373,6 +398,8 @@
                 android:src="@drawable/ic_more_horiz"
                 android:tag="fill:soft tint:fg"
                 android:visibility="gone" />
+        </LinearLayout>
+        </LinearLayout>
         </LinearLayout>
         </com.minim.music.ui.ScrollThroughHeader>
 </FrameLayout>

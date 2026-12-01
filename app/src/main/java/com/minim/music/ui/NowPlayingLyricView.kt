@@ -119,6 +119,29 @@ class NowPlayingLyricView @JvmOverloads constructor(
         back.alpha = 0f
     }
 
+    /**
+     * When true (editorial Now Playing deck), lyric lines align flush-start with the deck column
+     * (no extra horizontal padding) to match the left-aligned title, artist and scrubber.
+     */
+    var editorialAlign: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            applyLineAlignment(front)
+            applyLineAlignment(back)
+            requestLayout()
+        }
+
+    private fun applyLineAlignment(line: SlotLine) {
+        if (editorialAlign) {
+            line.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            line.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        } else {
+            line.gravity = Gravity.CENTER
+            line.textAlignment = View.TEXT_ALIGNMENT_CENTER
+        }
+    }
+
     @android.annotation.SuppressLint("WrongConstant") // Layout.BREAK_STRATEGY_* = LineBreaker's values
     private fun makeLine(): SlotLine = SlotLine(context).apply {
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
@@ -126,8 +149,7 @@ class NowPlayingLyricView @JvmOverloads constructor(
         tag = "text:fg"
         ResourcesCompat.getFont(context, R.font.poppins_semibold)?.let { typeface = it }
         includeFontPadding = false
-        gravity = Gravity.CENTER
-        textAlignment = View.TEXT_ALIGNMENT_CENTER
+        applyLineAlignment(this)
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
         // Balanced wrapping: a long line breaks into two even halves, not one long + one word
@@ -142,7 +164,9 @@ class NowPlayingLyricView @JvmOverloads constructor(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        if (w > 0) {
+        if (editorialAlign) {
+            if (paddingLeft != 0 || paddingRight != 0) setPadding(0, paddingTop, 0, paddingBottom)
+        } else if (w > 0) {
             val d = resources.displayMetrics.density
             val side = NowPlayingLyricSlot.sidePadding(
                 w, (NowPlayingLyricSlot.SIDE_MIN_DP * d).toInt(), (NowPlayingLyricSlot.LINE_MAX_DP * d).toInt()

@@ -24,6 +24,14 @@
         android:orientation="horizontal"
         app:layout_constraintGuide_percent="0.247" />
 
+    <!-- Landscape two-column split guideline (unused in portrait) -->
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/home_gl_split"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        app:layout_constraintGuide_percent="0.54" />
+
     <TextView
         android:id="@+id/home_listening"
         style="@style/MinimText"
@@ -129,7 +137,18 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/home_search">
 
+        <View
+            android:id="@+id/home_drift_dot"
+            android:layout_width="6dp"
+            android:layout_height="6dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/shape_circle"
+            android:importantForAccessibility="no"
+            android:tag="fill:bg"
+            android:visibility="gone" />
+
         <ImageView
+            android:id="@+id/home_drift_icon"
             android:layout_width="15dp"
             android:layout_height="15dp"
             android:importantForAccessibility="no"

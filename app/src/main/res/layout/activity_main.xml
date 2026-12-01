@@ -101,6 +101,9 @@
 
     <include layout="@layout/view_search" />
 
+    <!-- Compact left navigation rail for landscape mode (shared across tabs & Search) -->
+    <include layout="@layout/view_landscape_rail" />
+
     <!-- 5.7.0 u45: 40dp (MiniPill.SIDE_MARGIN_DP) from each edge, so a long title can't stretch
          the floating pill to the sides of the screen -->
     <include

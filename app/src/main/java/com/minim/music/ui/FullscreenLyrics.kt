@@ -223,6 +223,8 @@ class FullscreenLyrics(
 
     private var insetTop = 0
     private var insetBottom = 0
+    private var insetLeft = 0
+    private var insetRight = 0
     private var trackUrl: String? = null
     private var lyrics: LyricsData? = null
     private var active = -1
@@ -337,10 +339,12 @@ class FullscreenLyrics(
     // ------------------------------------------------------------------------------------------
 
     /** System bar sizes; the overlay itself reaches behind both bars. */
-    fun setInsets(top: Int, bottom: Int) {
-        if (top == insetTop && bottom == insetBottom) return
+    fun setInsets(top: Int, bottom: Int, left: Int = 0, right: Int = 0) {
+        if (top == insetTop && bottom == insetBottom && left == insetLeft && right == insetRight) return
         insetTop = top
         insetBottom = bottom
+        insetLeft = left
+        insetRight = right
         applyPadding()
         placeTranslateControls()
     }
@@ -767,11 +771,13 @@ class FullscreenLyrics(
 
     private fun applyPadding() {
         val width = overlay.width.takeIf { it > 0 } ?: res.displayMetrics.widthPixels
-        val side = FullscreenLyricsLook.sidePadding(width, dp(SIDE_MIN_DP).toInt(), dp(LINE_MAX_DP).toInt())
+        val baseSide = FullscreenLyricsLook.sidePadding(width, dp(SIDE_MIN_DP).toInt(), dp(LINE_MAX_DP).toInt())
+        val padLeft = max(baseSide, insetLeft + dp(20f).toInt())
+        val padRight = max(baseSide, insetRight + dp(20f).toInt())
         val top = insetTop + dp(TOP_GAP_DP).toInt()
         val bottom = insetBottom + dp(BAR_BOTTOM_DP + BAR_HEIGHT_DP + BAR_GAP_DP).toInt()
-        if (list.paddingLeft != side || list.paddingTop != top || list.paddingBottom != bottom) {
-            list.setPadding(side, top, side, bottom)
+        if (list.paddingLeft != padLeft || list.paddingRight != padRight || list.paddingTop != top || list.paddingBottom != bottom) {
+            list.setPadding(padLeft, top, padRight, bottom)
             list.invalidateItemDecorations()
         }
         syncBarWidth()

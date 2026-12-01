@@ -27,6 +27,14 @@ class SquareFrameLayout @JvmOverloads constructor(
             requestLayout()
         }
 
+    /** Optional cap on the content height below the status bar (0 = 1:1 square, > 0 for landscape banner). */
+    var maxHeightPx: Int = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
+
     init {
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -39,8 +47,9 @@ class SquareFrameLayout @JvmOverloads constructor(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
+        val contentH = if (maxHeightPx > 0) minOf(w, maxHeightPx) else w
         val square = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
-        val tall = MeasureSpec.makeMeasureSpec(w + extraTop.coerceAtLeast(0), MeasureSpec.EXACTLY)
+        val tall = MeasureSpec.makeMeasureSpec(contentH + extraTop.coerceAtLeast(0), MeasureSpec.EXACTLY)
         super.onMeasure(square, tall)
     }
 }
