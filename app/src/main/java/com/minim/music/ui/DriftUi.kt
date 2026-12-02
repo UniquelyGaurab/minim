@@ -19,6 +19,10 @@ object DriftUiLogic {
 
     enum class DialMode { COMFORT, BALANCED, EXPLORE }
 
+    const val DIAL_COMFORT = 0.2f
+    const val DIAL_BALANCED = 0.5f
+    const val DIAL_EXPLORE = 0.85f
+
     /** Drift chrome only applies when Drift is active and the current item is a song (not a tape). */
     fun isDriftingSong(driftActive: Boolean, isStory: Boolean): Boolean = driftActive && !isStory
 
@@ -27,6 +31,13 @@ object DriftUiLogic {
         explore < 0.45f -> DialMode.COMFORT
         explore > 0.55f -> DialMode.EXPLORE
         else -> DialMode.BALANCED
+    }
+
+    /** Preset explore ratio for each selectable Drift mode option. */
+    fun dialValue(mode: DialMode): Float = when (mode) {
+        DialMode.COMFORT -> DIAL_COMFORT
+        DialMode.BALANCED -> DIAL_BALANCED
+        DialMode.EXPLORE -> DIAL_EXPLORE
     }
 
     /** Formats the Now Playing Drifting badge text (e.g. "Drifting · Balanced"). */

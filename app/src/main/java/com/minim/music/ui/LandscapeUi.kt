@@ -49,6 +49,17 @@ object LandscapeMetrics {
         }
     }
 
+    /** Equal-gap vertical rhythm result for portrait Now Playing. */
+    data class PortraitNowPlayingRhythm(
+        val artSizePx: Int,
+        val visualGapPx: Int,
+        val statusTopMarginPx: Int,
+        val statusBottomMarginPx: Int,
+        val deckPaddingTopPx: Int,
+        val lyricGapPx: Int,
+        val deckPaddingBottomPx: Int
+    )
+
     /**
      * Portrait editorial Now Playing cover size: ~84% of width, capped by remaining vertical space
      * above the bottom-anchored editorial deck, never smaller than [PORTRAIT_MIN_ART_DP].
@@ -63,6 +74,52 @@ object LandscapeMetrics {
         val maxH = (heightPx - chromeAndDeckPx).coerceAtLeast(0)
         val floor = (PORTRAIT_MIN_ART_DP * density).roundToInt()
         return minOf(wanted, maxH).coerceAtLeast(minOf(floor, wanted))
+    }
+
+    /**
+     * Distributes portrait Now Playing vertical breathing room into one equal visual gap across:
+     * Close pill <-> Drifting badge <-> Cover <-> Lyrics <-> Title, while lifting the lower deck
+     * comfortably above the bottom edge.
+     */
+    fun portraitNowPlayingRhythm(
+        widthPx: Int,
+        availHeightPx: Int,
+        statusHeightPx: Int,
+        lyricHeightPx: Int,
+        deckBelowLyricPx: Int,
+        density: Float
+    ): PortraitNowPlayingRhythm {
+        val d = density.coerceAtLeast(1f)
+        fun px(dpVal: Float) = (dpVal * d).roundToInt()
+
+        val baseBottomPad = px(24f)
+        val minGap = px(12f)
+        val maxGap = px(26f)
+        val minChrome = statusHeightPx + lyricHeightPx + deckBelowLyricPx + baseBottomPad + minGap * 4
+        val artSize = portraitNowPlayingArtPx(widthPx, availHeightPx, minChrome, d)
+
+        val fixedHeight = statusHeightPx + artSize + lyricHeightPx + deckBelowLyricPx + baseBottomPad
+        val spare = (availHeightPx - fixedHeight).coerceAtLeast(0)
+        val gap = (spare / 4f).roundToInt().coerceIn(px(8f), maxGap)
+        val excess = (spare - gap * 4).coerceAtLeast(0)
+        // Uplift upper half gently on very tall phones while keeping bottom controls off the floor
+        val extraTop = (excess * 0.35f).roundToInt()
+        val extraBottom = excess - extraTop
+
+        // np_back (28dp) sits centered inside np_top_bar (40dp) -> 6dp trailing air at top bar bottom.
+        // Single-line synced lyrics inside 56dp np_lyric carry ~9dp internal vertical centering air.
+        val topBarInset = px(6f)
+        val lyricInnerInset = px(9f)
+
+        return PortraitNowPlayingRhythm(
+            artSizePx = artSize,
+            visualGapPx = gap,
+            statusTopMarginPx = (gap - topBarInset + extraTop).coerceAtLeast(px(2f)),
+            statusBottomMarginPx = gap,
+            deckPaddingTopPx = (gap - lyricInnerInset).coerceAtLeast(px(2f)),
+            lyricGapPx = (gap - lyricInnerInset).coerceAtLeast(px(4f)),
+            deckPaddingBottomPx = baseBottomPad + extraBottom
+        )
     }
 
     /** Landscape 2-pane Now Playing cover size: fits comfortably in the left pane height & width. */
@@ -397,15 +454,16 @@ class LandscapeController(
 
             artPane.updateLayoutParams<LinearLayout.LayoutParams> {
                 width = ViewGroup.LayoutParams.MATCH_PARENT
-                height = 0
-                weight = 1f
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+                weight = 0f
                 marginEnd = 0
             }
-            artPane.gravity = Gravity.CENTER
+            artPane.gravity = Gravity.CENTER_HORIZONTAL
 
-            // Measure portrait editorial deck height so artwork expands to ~84% width without clipping
-            setHeight(npLyric, dp(68f))
-            setHeight(npGapLyric, dp(8f))
+            val wantedWidth = (w * LandscapeMetrics.PORTRAIT_ART_RATIO).roundToInt()
+            val lyricH = dp(56f)
+            setHeight(npLyric, lyricH)
+            setHeight(npGapLyric, 0)
             setHeight(npGapMeta, dp(14f))
             setHeight(npGapControls, dp(16f))
             (npPillRow?.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
@@ -415,21 +473,35 @@ class LandscapeController(
                 }
             }
 
+            // Measure only the fixed lower-deck core (title, artist, controls, bottom pills)
             deck.gravity = Gravity.NO_GRAVITY
-            deck.setPadding(0, dp(8f), 0, dp(16f))
-            val wantedWidth = (w * LandscapeMetrics.PORTRAIT_ART_RATIO).roundToInt()
+            deck.setPadding(0, 0, 0, 0)
             val wSpec = View.MeasureSpec.makeMeasureSpec(wantedWidth, View.MeasureSpec.EXACTLY)
             val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
             deck.measure(wSpec, hSpec)
-            val statusH = dp(46f)
-            val artSize = LandscapeMetrics.portraitNowPlayingArtPx(
-                w, h, topBarH + statusH + deck.measuredHeight + dp(12f), density
+            val deckBelowLyric = (deck.measuredHeight - lyricH).coerceAtLeast(0)
+            val statusH = dp(32f)
+
+            val rhythm = LandscapeMetrics.portraitNowPlayingRhythm(
+                widthPx = w,
+                availHeightPx = availH,
+                statusHeightPx = statusH,
+                lyricHeightPx = lyricH,
+                deckBelowLyricPx = deckBelowLyric,
+                density = density
             )
 
-            art.updateLayoutParams {
-                width = artSize
-                height = artSize
+            (npStatusSlot?.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                lp.topMargin = rhythm.statusTopMarginPx
+                lp.bottomMargin = rhythm.statusBottomMarginPx
+                npStatusSlot.layoutParams = lp
             }
+            art.updateLayoutParams {
+                width = rhythm.artSizePx
+                height = rhythm.artSizePx
+            }
+            setHeight(npGapLyric, rhythm.lyricGapPx)
+            deck.setPadding(0, rhythm.deckPaddingTopPx, 0, rhythm.deckPaddingBottomPx)
             deck.updateLayoutParams<LinearLayout.LayoutParams> {
                 width = wantedWidth
                 height = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -447,7 +519,8 @@ class LandscapeController(
         }
         (slot.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
             lp.gravity = if (startAligned) Gravity.START else Gravity.CENTER_HORIZONTAL
-            lp.bottomMargin = if (startAligned) dp(4f) else dp(10f)
+            lp.topMargin = 0
+            lp.bottomMargin = if (startAligned) dp(4f) else dp(16f)
             slot.layoutParams = lp
         }
         // Align inner children to match slot gravity

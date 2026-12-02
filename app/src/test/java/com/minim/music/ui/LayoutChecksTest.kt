@@ -140,7 +140,7 @@ class LayoutChecksTest {
         assertTrue(all.none { it.attr("text") == "@string/np_swipe_hint" })
         val pill = all.first { it.attr("id") == "@+id/np_up_next" }
         assertEquals("@drawable/shape_pill", pill.attr("background"))
-        assertEquals("fill:fg text:bg", pill.attr("tag"))
+        assertEquals("fill:soft text:fg", pill.attr("tag"))
         assertEquals("@string/np_up_next", pill.attr("text"))
         // It's the last thing on the screen, where the hint was, with a fixed height for fitNowPlaying
         // (v4.9.8: the screen's elements live in np_content, inside the coloured screen)

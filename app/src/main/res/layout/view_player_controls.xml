@@ -30,6 +30,10 @@
             style="@style/MinimText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:fontFeatureSettings="tnum"
+            android:gravity="start"
+            android:minWidth="40dp"
+            android:singleLine="true"
             android:tag="text:fg"
             android:text="@string/time_zero"
             android:textSize="10sp" />
@@ -40,6 +44,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="end"
+            android:fontFeatureSettings="tnum"
+            android:gravity="end"
+            android:minWidth="44dp"
+            android:singleLine="true"
             android:tag="text:fg"
             android:text="@string/time_zero_remaining"
             android:textSize="10sp" />
@@ -47,29 +55,34 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="40dp"
+        android:layout_height="44dp"
         android:layout_marginTop="14dp"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <ImageView
             android:id="@+id/pc_like"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="@drawable/shape_circle"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/shape_circle_outline"
             android:contentDescription="@string/like"
             android:foreground="?attr/selectableItemBackgroundBorderless"
-            android:padding="11dp"
+            android:padding="12dp"
             android:src="@drawable/ic_heart_outline"
-            android:tag="fill:fg tint:bg" />
+            android:tag="fill:fg tint:fg" />
 
+        <!-- Ink & Hairline segmented transport track: hairline frame, solid center Play/Pause core -->
         <LinearLayout
+            android:id="@+id/pc_transport_track"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginStart="7dp"
-            android:layout_marginEnd="7dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
             android:layout_weight="1"
-            android:background="@drawable/shape_pill"
+            android:background="@drawable/shape_pill_outline"
+            android:gravity="center_vertical"
             android:orientation="horizontal"
+            android:padding="3dp"
             android:tag="fill:fg">
 
             <TextView
@@ -77,47 +90,77 @@
                 style="@style/MinimText"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
+                android:layout_weight="0.88"
                 android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/previous"
                 android:gravity="center"
-                android:tag="text:bg"
-                android:text="@string/previous"
+                android:singleLine="true"
+                android:tag="text:fg"
+                android:text="@string/prev_short"
                 android:textSize="12sp" />
 
-            <TextView
-                android:id="@+id/pc_play"
-                style="@style/MinimText.Semi"
+            <LinearLayout
+                android:id="@+id/pc_play_pill"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:layout_weight="1.35"
+                android:background="@drawable/shape_pill"
+                android:clickable="true"
+                android:contentDescription="@string/play"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackgroundBorderless"
                 android:gravity="center"
-                android:tag="text:bg"
-                android:text="@string/play"
-                android:textSize="12sp" />
+                android:orientation="horizontal"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:tag="fill:fg">
+
+                <ImageView
+                    android:id="@+id/pc_play_icon"
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_play"
+                    android:tag="tint:bg" />
+
+                <TextView
+                    android:id="@+id/pc_play"
+                    style="@style/MinimText.Semi"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="5dp"
+                    android:ellipsize="end"
+                    android:importantForAccessibility="no"
+                    android:singleLine="true"
+                    android:tag="text:bg"
+                    android:text="@string/play"
+                    android:textSize="12sp" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/pc_next"
                 style="@style/MinimText"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
+                android:layout_weight="0.88"
                 android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/next"
                 android:gravity="center"
-                android:tag="text:bg"
+                android:singleLine="true"
+                android:tag="text:fg"
                 android:text="@string/next"
                 android:textSize="12sp" />
         </LinearLayout>
 
         <ImageView
             android:id="@+id/pc_repeat"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="@drawable/shape_circle"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/shape_circle_outline"
             android:contentDescription="@string/repeat_off"
             android:foreground="?attr/selectableItemBackgroundBorderless"
-            android:padding="10dp"
+            android:padding="11dp"
             android:src="@drawable/ic_repeat"
-            android:tag="fill:fg tint:bg" />
+            android:tag="fill:fg tint:fg" />
     </LinearLayout>
 </LinearLayout>

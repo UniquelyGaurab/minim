@@ -165,6 +165,8 @@ class MainActivity : AppCompatActivity() {
         val remaining: TextView = root.findViewById(R.id.pc_remaining)
         val like: ImageView = root.findViewById(R.id.pc_like)
         val prev: TextView = root.findViewById(R.id.pc_prev)
+        val playBtn: View = root.findViewById(R.id.pc_play_pill)
+        val playIcon: ImageView = root.findViewById(R.id.pc_play_icon)
         val play: TextView = root.findViewById(R.id.pc_play)
         val next: TextView = root.findViewById(R.id.pc_next)
         val repeat: ImageView = root.findViewById(R.id.pc_repeat)
@@ -5647,7 +5649,7 @@ class MainActivity : AppCompatActivity() {
             haptic(it)
             app.playbackController.skipPrevious()
         }
-        c.play.setOnClickListener {
+        c.playBtn.setOnClickListener {
             haptic(it)
             app.playbackController.togglePlayPause()
         }
@@ -6236,6 +6238,7 @@ class MainActivity : AppCompatActivity() {
     private fun tapHeart(view: ImageView) {
         if (app.playbackController.uiState.value.currentTrack == null) return
         val liked = HeartMotion.afterTap(currentLiked())
+        if (view === npControls.like) styleNpLike(liked)
         heartFx.play(view, liked, heartBurstColor())
         heartHaptic(view, liked)
         toggleLikeCurrent()
@@ -6247,6 +6250,7 @@ class MainActivity : AppCompatActivity() {
         val was = currentLiked()
         heartFx.bigHeart(npArt)
         if (HeartMotion.doubleTapChanges(was)) {
+            styleNpLike(true)
             heartFx.play(npControls.like, true, heartBurstColor())
             heartHaptic(npArt, true)
             lifecycleScope.launch {
@@ -6841,10 +6845,16 @@ class MainActivity : AppCompatActivity() {
         }
         for (c in listOf(npControls)) {
             c.play.setText(playLabel)
+            c.playBtn.contentDescription = getString(playLabel)
+            if (state.isBuffering && !state.isPlaying) {
+                c.playIcon.visibility = View.GONE
+            } else {
+                c.playIcon.visibility = View.VISIBLE
+                c.playIcon.setImageResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            }
             c.repeat.setImageResource(repeatIcon)
             c.repeat.contentDescription = getString(repeatDesc)
-            // Off: faded icon. All / One: full icon (One has its own "1" icon)
-            c.repeat.imageAlpha = if (state.repeatMode == Player.REPEAT_MODE_OFF) 110 else 255
+            styleNpRepeat(c, state.repeatMode != Player.REPEAT_MODE_OFF)
             val held = seekHoldTarget >= 0L && !SeekMotion.acceptsPosition(
                 state.positionMs, seekHoldTarget, android.os.SystemClock.uptimeMillis() - seekHoldAt
             )
@@ -6877,6 +6887,28 @@ class MainActivity : AppCompatActivity() {
         onHazeTrack(track.thumbnailUrl)
     }
 
+    private fun styleNpLike(liked: Boolean) {
+        val v = npControls.like
+        val targetBg = if (liked) R.drawable.shape_circle else R.drawable.shape_circle_outline
+        val targetTag = if (liked) "fill:fg tint:bg" else "fill:fg tint:fg"
+        if (v.tag != targetTag) {
+            v.setBackgroundResource(targetBg)
+            v.tag = targetTag
+            Painter.paint(v, pal)
+        }
+    }
+
+    private fun styleNpRepeat(c: Controls, active: Boolean) {
+        val targetBg = if (active) R.drawable.shape_circle else R.drawable.shape_circle_outline
+        val targetTag = if (active) "fill:fg tint:bg" else "fill:fg tint:fg"
+        if (c.repeat.tag != targetTag) {
+            c.repeat.setBackgroundResource(targetBg)
+            c.repeat.tag = targetTag
+            Painter.paint(c.repeat, pal)
+        }
+        c.repeat.imageAlpha = if (active) 255 else 190
+    }
+
     private fun renderLikes(likedIds: Set<String>) {
         val id = app.playbackController.uiState.value.currentTrack?.id ?: return
         val liked = likedIds.contains(id)
@@ -6885,6 +6917,7 @@ class MainActivity : AppCompatActivity() {
         // tapped one already did and is left alone); a new song just shows its state
         val sameSong = id == lastLikeRenderId
         lastLikeRenderId = id
+        styleNpLike(liked)
         for (v in listOf(homeMini.like, floatMini.like, npControls.like)) {
             heartFx.setLiked(v, liked, animate = sameSong)
             v.contentDescription = desc
@@ -10224,11 +10257,15 @@ class MainActivity : AppCompatActivity() {
         trailing: String? = null,
         trailingIcon: Int? = null,
         outlined: Boolean = false,
+        subtitle: String? = null,
         onClick: (View) -> Unit
     ): View {
         val row = layoutInflater.inflate(R.layout.item_sheet_action, parent, false)
         row.findViewById<ImageView>(R.id.action_icon).setImageResource(icon)
         row.findViewById<TextView>(R.id.action_label).text = label
+        row.findViewById<TextView>(R.id.action_sub)?.apply {
+            if (subtitle.isNullOrBlank()) visibility = View.GONE else { text = subtitle; visibility = View.VISIBLE }
+        }
         row.findViewById<TextView>(R.id.action_trailing).apply {
             if (trailing.isNullOrBlank()) visibility = View.GONE else { text = trailing; visibility = View.VISIBLE }
         }
@@ -10236,11 +10273,17 @@ class MainActivity : AppCompatActivity() {
             if (trailingIcon == null) visibility = View.GONE else { setImageResource(trailingIcon); visibility = View.VISIBLE }
         }
         if (outlined) {
-            row.setBackgroundResource(R.drawable.shape_pill_outline)
+            row.setBackgroundResource(if (!subtitle.isNullOrBlank()) R.drawable.shape_card_outline else R.drawable.shape_pill_outline)
             row.tag = "fill:fg"
+        } else if (!subtitle.isNullOrBlank()) {
+            row.setBackgroundResource(R.drawable.shape_card)
         }
         row.clipToOutline = true // keeps the press ripple inside the pill
-        row.contentDescription = if (trailing.isNullOrBlank()) label else "$label, $trailing"
+        row.contentDescription = when {
+            !trailing.isNullOrBlank() -> "$label, $trailing"
+            !subtitle.isNullOrBlank() -> "$label. $subtitle"
+            else -> label
+        }
         if (parent.childCount == 0) {
             (row.layoutParams as ViewGroup.MarginLayoutParams).topMargin = 0
         }
@@ -12102,60 +12145,35 @@ class MainActivity : AppCompatActivity() {
             DriftUiLogic.DialMode.EXPLORE -> getString(R.string.drift_explore)
         }
 
-    /** The Drift sheet: Comfort-to-Explore dial with live mode readout plus Stop Drift when active. */
+    /** The Drift menu: 3 clear mode options (Comfort, Balanced, Explore) with explanations, plus Stop Drift. */
     private fun showDriftSheet() {
         val pc = app.playbackController
         val active = pc.driftActive.value
+        val currentMode = DriftUiLogic.dialMode(pc.driftExplore)
         val heading = getString(if (active) R.string.drift_drifting else R.string.drift_pill)
-        fun dialSub(v: Float) = "${driftDialLabel(v)} · ${getString(R.string.drift_sheet_sub)}"
 
         openSheet { box ->
-            sheetHeading(box, heading, dialSub(pc.driftExplore), wrapSub = true)
-            val subView = box.findViewById<TextView>(R.id.sheet_heading_sub)
-            val row = android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(dp(20f).toInt(), dp(14f).toInt(), dp(20f).toInt(), dp(6f).toInt())
+            sheetHeading(box, heading, getString(R.string.drift_sheet_sub), wrapSub = true)
+
+            fun addMode(mode: DriftUiLogic.DialMode, icon: Int, labelRes: Int, descRes: Int) {
+                sheetAction(
+                    parent = box,
+                    icon = icon,
+                    label = getString(labelRes),
+                    subtitle = getString(descRes),
+                    trailingIcon = if (mode == currentMode) R.drawable.ic_check else null
+                ) {
+                    val value = DriftUiLogic.dialValue(mode)
+                    pc.driftExplore = value
+                    if (::driftUi.isInitialized) driftUi.updateDial(value)
+                    closeSheet()
+                }
             }
-            fun label(text: String) = TextView(this).apply {
-                this.text = text
-                textSize = 13f
-                tag = "text:muted"
-                setTextColor(pal.muted)
-            }
-            val bar = android.widget.SeekBar(this).apply {
-                max = 100
-                progress = (pc.driftExplore * 100).toInt()
-                contentDescription = getString(R.string.drift_dial_desc)
-                progressTintList = android.content.res.ColorStateList.valueOf(pal.fg)
-                thumbTintList = android.content.res.ColorStateList.valueOf(pal.fg)
-                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(pal.muted)
-                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
-                        val dial = p / 100f
-                        subView?.text = dialSub(dial)
-                        if (::driftUi.isInitialized) driftUi.updateDial(dial)
-                    }
-                    override fun onStartTrackingTouch(s: android.widget.SeekBar?) {}
-                    // Only commit on release, so the next picks are chosen once
-                    override fun onStopTrackingTouch(s: android.widget.SeekBar?) {
-                        val p = s?.progress ?: return
-                        // A soft snap to the middle
-                        val v = if (kotlin.math.abs(p - 50) <= 4) 50 else p
-                        if (v != p) s.progress = v
-                        haptic(s)
-                        pc.driftExplore = v / 100f
-                        subView?.text = dialSub(pc.driftExplore)
-                        if (::driftUi.isInitialized) driftUi.updateDial(pc.driftExplore)
-                    }
-                })
-            }
-            row.addView(label(getString(R.string.drift_comfort)))
-            row.addView(bar, android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(8f).toInt(); marginEnd = dp(8f).toInt()
-            })
-            row.addView(label(getString(R.string.drift_explore)))
-            box.addView(row)
+
+            addMode(DriftUiLogic.DialMode.COMFORT, R.drawable.ic_heart_outline, R.string.drift_comfort, R.string.drift_comfort_desc)
+            addMode(DriftUiLogic.DialMode.BALANCED, R.drawable.ic_drift, R.string.drift_dial_mid, R.string.drift_balanced_desc)
+            addMode(DriftUiLogic.DialMode.EXPLORE, R.drawable.ic_sparkle, R.string.drift_explore, R.string.drift_explore_desc)
+
             if (active) {
                 sheetAction(box, R.drawable.ic_close, getString(R.string.drift_stop), outlined = true) {
                     pc.stopDrift()

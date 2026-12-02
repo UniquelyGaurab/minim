@@ -35,6 +35,9 @@ class DriftAndLandscapeUiTest {
         assertEquals(DriftUiLogic.DialMode.COMFORT, DriftUiLogic.dialMode(0.1f))
         assertEquals(DriftUiLogic.DialMode.BALANCED, DriftUiLogic.dialMode(0.5f))
         assertEquals(DriftUiLogic.DialMode.EXPLORE, DriftUiLogic.dialMode(0.9f))
+        assertEquals(DriftUiLogic.DIAL_COMFORT, DriftUiLogic.dialValue(DriftUiLogic.DialMode.COMFORT))
+        assertEquals(DriftUiLogic.DIAL_BALANCED, DriftUiLogic.dialValue(DriftUiLogic.DialMode.BALANCED))
+        assertEquals(DriftUiLogic.DIAL_EXPLORE, DriftUiLogic.dialValue(DriftUiLogic.DialMode.EXPLORE))
         assertEquals("Drifting · Balanced", DriftUiLogic.badgeLabel("Drifting · %1\$s", "Balanced"))
     }
 
@@ -65,6 +68,22 @@ class DriftAndLandscapeUiTest {
 
         val artistMax = LandscapeMetrics.artistHeaderMaxHeightPx(viewportHeightPx = 1080, density = 2.625f)
         assertEquals(583, artistMax)
+
+        val d = 3f
+        val rhythm = LandscapeMetrics.portraitNowPlayingRhythm(
+            widthPx = (410 * d).toInt(),
+            availHeightPx = (780 * d).toInt(),
+            statusHeightPx = (32 * d).toInt(),
+            lyricHeightPx = (56 * d).toInt(),
+            deckBelowLyricPx = (232 * d).toInt(),
+            density = d
+        )
+        // Visual gaps across top-bar<->badge, badge<->art, art<->lyric, lyric<->title stay balanced
+        assertEquals(rhythm.visualGapPx, rhythm.statusBottomMarginPx)
+        assertTrue(rhythm.statusTopMarginPx <= rhythm.visualGapPx)
+        assertTrue(rhythm.deckPaddingTopPx < rhythm.visualGapPx)
+        assertEquals(rhythm.deckPaddingTopPx, rhythm.lyricGapPx)
+        assertTrue(rhythm.deckPaddingBottomPx >= (24 * d).toInt())
     }
 
     @Test
@@ -162,5 +181,43 @@ class DriftAndLandscapeUiTest {
         assertEquals(LinearLayout.HORIZONTAL, main.findViewById<LinearLayout>(R.id.list_header_body).orientation)
         assertTrue(main.findViewById<SquareFrameLayout>(R.id.artist_header).maxHeightPx > 0)
         assertEquals(View.GONE, main.findViewById<View>(R.id.home_top).visibility)
+    }
+
+    @Test
+    fun portraitNowPlayingUpliftsArtPane_andUsesInkAndHairlineControls() {
+        val main = LayoutInflater.from(ctx).inflate(R.layout.activity_main, null) as android.view.ViewGroup
+        val rail = LandscapeRail(main.findViewById(R.id.landscape_rail))
+        val topRows = listOf<View>(
+            main.findViewById(R.id.home_top),
+            main.findViewById(R.id.stories_top),
+            main.findViewById(R.id.stats_top),
+            main.findViewById(R.id.library_top),
+            main.findViewById(R.id.search_top)
+        )
+        val controller = LandscapeController(main, rail, topRows) {}
+        main.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY)
+        )
+        main.layout(0, 0, 1080, 2340)
+
+        controller.apply(showRailForCurrentScreen = true, homeHasTrack = true)
+        assertFalse(controller.isLandscape)
+        val artPane = main.findViewById<LinearLayout>(R.id.np_art_pane)
+        val artPaneLp = artPane.layoutParams as LinearLayout.LayoutParams
+        assertEquals(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, artPaneLp.height)
+        assertEquals(0f, artPaneLp.weight)
+
+        val statusSlot = main.findViewById<View>(R.id.np_status_slot)
+        val deck = main.findViewById<LinearLayout>(R.id.np_deck)
+        val gapLyric = main.findViewById<View>(R.id.np_gap_lyric)
+        val statusLp = statusSlot.layoutParams as LinearLayout.LayoutParams
+        val lyricInset = (9f * ctx.resources.displayMetrics.density).toInt()
+        assertTrue(kotlin.math.abs(statusLp.bottomMargin - (deck.paddingTop + lyricInset)) <= 6)
+        assertTrue(kotlin.math.abs(deck.paddingTop - gapLyric.layoutParams.height) <= 6)
+
+        assertNotNull(main.findViewById<View>(R.id.pc_transport_track))
+        assertNotNull(main.findViewById<View>(R.id.pc_play_pill))
+        assertNotNull(main.findViewById<View>(R.id.pc_play_icon))
     }
 }
