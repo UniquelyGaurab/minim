@@ -74,6 +74,10 @@ runs:
           echo "keyPassword=$KEY_PASS"
         } > keystore.properties
 
+    - name: Ensure gradlew is executable
+      shell: bash
+      run: chmod +x gradlew fermata/gradlew
+
     # Old backups must still restore: the format-1 .minim file (6.1.1 and older) and a format-2
     # chain kept in fermata/core/src/test/resources/golden, plus the format-1 next to format-2 tests.
     - name: Backup compatibility (old backups still restore)
