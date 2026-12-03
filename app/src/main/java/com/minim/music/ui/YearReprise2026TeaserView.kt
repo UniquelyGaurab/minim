@@ -16,7 +16,8 @@ import com.minim.music.data.stats.Reprise2026Clock
 
 /**
  * Animated Liquid Prism teaser card for "Your 2026 Reprised" inside the Stats tab.
- * Shows Coming Soon (Dec 5), Date Reveal, Live Timer, and Dive In (Dec 15, 6:00 PM).
+ * Prism color fills progressively across December: plain clear glass on Dec 5 -> partial Dec 10 ->
+ * nearly full Dec 15 -> full burst at Dive In.
  */
 class YearReprise2026TeaserView(context: Context) : FrameLayout(context) {
 
@@ -24,10 +25,26 @@ class YearReprise2026TeaserView(context: Context) : FrameLayout(context) {
     private fun dp(v: Float): Int = (v * d).toInt()
 
     private val bold = LiquidPrismEmblem.font(context, R.font.poppins_bold, Typeface.DEFAULT_BOLD)
+    private val thin = LiquidPrismEmblem.font(context, R.font.poppins_regular, Typeface.DEFAULT)
     private val semi = LiquidPrismEmblem.font(context, R.font.poppins_semibold, Typeface.DEFAULT_BOLD)
-    private val regular = LiquidPrismEmblem.font(context, R.font.poppins_regular, Typeface.DEFAULT)
 
     private val prism = LiquidPrismView(context)
+    private var emblemColorFill = 0.15f
+    private val emblemBg = object : View(context) {
+        override fun onDraw(canvas: Canvas) {
+            LiquidPrismEmblem.drawHero(
+                canvas,
+                width - dp(76f).toFloat(),
+                height / 2f,
+                d * 0.54f,
+                bold,
+                thin,
+                beamProgress = 1f,
+                colorFill = emblemColorFill
+            )
+        }
+    }
+
     private val badgePill = TextView(context)
     private val headlineView = TextView(context)
     private val countdownView = TextView(context)
@@ -48,13 +65,7 @@ class YearReprise2026TeaserView(context: Context) : FrameLayout(context) {
         clipToOutline = true
 
         addView(prism, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-
-        val emblemBg = object : View(context) {
-            override fun onDraw(canvas: Canvas) {
-                LiquidPrismEmblem.drawHero(canvas, width - dp(72f).toFloat(), height / 2f, d * 0.56f, bold, semi)
-            }
-        }
-        emblemBg.alpha = 0.28f
+        emblemBg.alpha = 0.38f
         addView(emblemBg, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         val content = LinearLayout(context).apply {
@@ -97,7 +108,7 @@ class YearReprise2026TeaserView(context: Context) : FrameLayout(context) {
         })
 
         sublineView.apply {
-            typeface = regular
+            typeface = thin
             textSize = 12f
             setTextColor(0xCCFFFFFF.toInt())
         }
@@ -147,12 +158,21 @@ class YearReprise2026TeaserView(context: Context) : FrameLayout(context) {
             else -> LiquidPrismView.Mood.FINALE
         }
         val intensity = when (state.phase) {
-            Reprise2026Clock.Phase.COMING_SOON -> 0.55f
-            Reprise2026Clock.Phase.DATE_REVEAL -> 0.78f
-            Reprise2026Clock.Phase.LIVE_TIMER -> 1.0f
+            Reprise2026Clock.Phase.COMING_SOON -> 0.22f
+            Reprise2026Clock.Phase.DATE_REVEAL -> 0.56f
+            Reprise2026Clock.Phase.LIVE_TIMER -> 0.88f
             else -> 1.15f
         }
-        if (lastPhase != state.phase) prism.setMood(mood, intensity)
+        emblemColorFill = when (state.phase) {
+            Reprise2026Clock.Phase.COMING_SOON -> 0.10f
+            Reprise2026Clock.Phase.DATE_REVEAL -> 0.52f
+            Reprise2026Clock.Phase.LIVE_TIMER -> 0.88f
+            else -> 1.0f
+        }
+        if (lastPhase != state.phase) {
+            prism.setMood(mood, intensity)
+            emblemBg.invalidate()
+        }
         lastPhase = state.phase
 
         badgePill.text = state.badgeText

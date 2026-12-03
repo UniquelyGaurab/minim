@@ -33,6 +33,7 @@ class RecapMusic(context: Context) {
     private val player: ExoPlayer
     private var released = false
     private var muted = false
+    private var ducked = false
     private var level = 0f
     private var fade: Runnable? = null
     private var started = false
@@ -74,7 +75,7 @@ class RecapMusic(context: Context) {
                     val dur = player.duration
                     val at = startAt(if (dur > 0) dur else 0L, startFraction)
                     if (at > 0L) player.seekTo(at)
-                    fadeTo(if (muted) 0f else VOLUME, 1_600L)
+                    fadeTo(targetVol(), 1_600L)
                 }
             }
 
@@ -115,6 +116,23 @@ class RecapMusic(context: Context) {
         }
     }
 
+    fun setDucked(d: Boolean) {
+        if (ducked == d) return
+        ducked = d
+        if (started && !released) fadeTo(targetVol(), 260L)
+    }
+
+    fun crossfadeTo(track: Track, durationMs: Long = 1_500L) {
+        val half = (durationMs / 2L).coerceAtLeast(250L)
+        switchTo(track, fadeOutMs = half, silenceMs = 120L)
+    }
+
+    private fun targetVol(): Float = when {
+        muted -> 0f
+        ducked -> 0.16f
+        else -> VOLUME
+    }
+
     /** Fades cleanly into silence (used on the #1 Song Teaser before the reveal drops). */
     fun fadeToSilence(fadeOutMs: Long = 550L) {
         if (released) return
@@ -130,7 +148,7 @@ class RecapMusic(context: Context) {
 
     fun setMuted(m: Boolean) {
         muted = m
-        if (started) fadeTo(if (m) 0f else VOLUME, 350L)
+        if (started) fadeTo(targetVol(), 350L)
     }
 
     /** Holds while the app is in the background, carries on when it's back. */

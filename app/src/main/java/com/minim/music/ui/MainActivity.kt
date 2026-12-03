@@ -7721,11 +7721,11 @@ class MainActivity : AppCompatActivity() {
                 val act2Track = data2026.topSongs.getOrNull(1)?.let { resolveTrack(it.trackId, it.title, it.artist, it.thumbnailUrl) }
                 val topTrack = data2026.topSongs.firstOrNull()?.let { resolveTrack(it.trackId, it.title, it.artist, it.thumbnailUrl) }
                 val opener = act1Track ?: act2Track ?: topTrack
+                val soundOn = app.preferences.recapSound
                 val music = if (opener != null) {
-                    val m = com.minim.music.playback.RecapMusic(this@MainActivity).apply { startFraction = 0.35f }
-                    m.play(opener)
-                    recapMusic = m
-                    true
+                    startRecapMusic(opener, soundOn)
+                    recapMusic?.startFraction = 0.35f
+                    soundOn
                 } else null
 
                 val story = YearReprise2026Story(
@@ -7766,38 +7766,36 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     },
-                    onSound = { on -> recapMusic?.setMuted(!on) },
+                    onSound = { on ->
+                        app.preferences.recapSound = on
+                        recapMusic?.setMuted(!on)
+                    },
+                    onDuck = { d -> recapMusic?.setDucked(d) },
                     onSlideChanged = { kind ->
                         val rm = recapMusic ?: return@YearReprise2026Story
-                        when (kind) {
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.EMBLEM_INTRO,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.FIRST_NOTE,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.TOTAL_MINUTES,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.PLAYS_AND_TRACKS,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.LISTENING_CLOCK,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.LOUDEST_DAY,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.PEAK_MONTH,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.QUIETEST_MONTH,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.LONGEST_STREAK ->
-                                opener?.let { rm.switchTo(it, fadeOutMs = 500L, silenceMs = 350L) }
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.FERMATA_DRIFT,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.FINISH_RATE,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.HEARTS_GIVEN,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.LYRICS_MOMENTS,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.LYRIC_STUCK,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.SONGS_5_4,
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.SONGS_3_2 ->
-                                (act2Track ?: opener)?.let { rm.switchTo(it, fadeOutMs = 550L, silenceMs = 450L) }
-                            com.minim.music.data.stats.YearReprise2026Slides.SlideKind.TOP_SONG_TEASER ->
-                                rm.fadeToSilence(fadeOutMs = 600L)
-                            else ->
-                                (topTrack ?: opener)?.let { rm.switchTo(it, fadeOutMs = 300L, silenceMs = 400L) }
+                        when (kind.act) {
+                            com.minim.music.data.stats.YearReprise2026Slides.Act.THE_START ->
+                                opener?.let { rm.crossfadeTo(it, 1_500L) }
+                            com.minim.music.data.stats.YearReprise2026Slides.Act.SHAPE_OF_YEAR ->
+                                (act2Track ?: opener)?.let { rm.crossfadeTo(it, 1_500L) }
+                            com.minim.music.data.stats.YearReprise2026Slides.Act.THE_COUNTDOWN -> when (kind) {
+                                com.minim.music.data.stats.YearReprise2026Slides.SlideKind.TOP_SONG_TEASER ->
+                                    rm.fadeToSilence(600L)
+                                com.minim.music.data.stats.YearReprise2026Slides.SlideKind.SONGS_5_4,
+                                com.minim.music.data.stats.YearReprise2026Slides.SlideKind.SONGS_3_2 ->
+                                    (act2Track ?: opener)?.let { rm.crossfadeTo(it, 1_500L) }
+                                else ->
+                                    (topTrack ?: opener)?.let { rm.crossfadeTo(it, 1_500L) }
+                            }
+                            com.minim.music.data.stats.YearReprise2026Slides.Act.WHO_YOU_ARE ->
+                                (topTrack ?: opener)?.let { rm.crossfadeTo(it, 1_500L) }
                         }
                     },
                     onClosed = { close2026Reprise() }
                 )
                 yearReprise2026Story = story
-                (root as ViewGroup).addView(
+                val host = findViewById<ViewGroup>(android.R.id.content) ?: (root as ViewGroup)
+                host.addView(
                     story,
                     ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 )
@@ -7815,8 +7813,7 @@ class MainActivity : AppCompatActivity() {
         val story = yearReprise2026Story ?: return
         yearReprise2026Story = null
         (story.parent as? ViewGroup)?.removeView(story)
-        recapMusic?.stop()
-        recapMusic = null
+        stopRecapMusic()
         recapStoryLightBars = null
         updateSystemBars()
     }

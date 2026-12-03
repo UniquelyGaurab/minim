@@ -65,7 +65,7 @@ object Reprise2026Clock {
                 phase = Phase.DIVE_IN,
                 badgeText = "2026 · OUT NOW",
                 headline = "Your 2026 Reprised is here",
-                subline = "26 moments from your year in Liquid Prism.",
+                subline = "26 moments from your year. Nobody else has seen this.",
                 countdown = "",
                 msLeft = 0L
             )
@@ -79,24 +79,24 @@ object Reprise2026Clock {
             daysLeft >= 7 -> TeaserState(
                 phase = Phase.COMING_SOON,
                 badgeText = "2026 · COMING SOON",
-                headline = "Something grand is taking shape",
-                subline = "Tap for a peek at what's coming in Your 2026 Reprised.",
+                headline = "Your 2026 is quietly rendering",
+                subline = "Someone played one song way too many times. We're not naming names.",
                 countdown = "Drops Dec 15 · 6:00 PM",
                 msLeft = left
             )
             daysLeft >= 2 -> TeaserState(
                 phase = Phase.DATE_REVEAL,
                 badgeText = "DEC 15 · 6:00 PM",
-                headline = "Your 2026 Reprised lands in $daysLeft days",
-                subline = "Tap for a sneak peek · No stats spoiled yet.",
+                headline = "$daysLeft days until your receipts drop",
+                subline = "26 slides. Zero judgment (mostly). Tap for a peek.",
                 countdown = "Dec 15 at 6:00 PM",
                 msLeft = left
             )
             else -> TeaserState(
                 phase = Phase.LIVE_TIMER,
                 badgeText = "ALMOST HERE",
-                headline = "Your 2026 Reprised drops in",
-                subline = "Tap for a sneak peek while the clock runs down.",
+                headline = "2026 Reprised drops in",
+                subline = "Your headphones already know what's coming.",
                 countdown = formatTimer(left),
                 msLeft = left
             )
@@ -153,7 +153,9 @@ data class YearReprise2026Data(
     val sonicTitle: String,
     val sonicSubtitle: String,
     val topSongPeakMonth: YearMonth?,
-    val topArtistStreakDays: Int
+    val topArtistStreakDays: Int,
+    val repeatOnePeak: Pair<CountedSong, Int>? = null,
+    val skippedButKept: CountedSong? = null
 ) {
     companion object {
         fun build(
@@ -194,11 +196,9 @@ data class YearReprise2026Data(
                 .sortedWith(compareByDescending<TopArtist> { it.plays }.thenByDescending { it.ms })
                 .take(5)
 
-            // Peak hour
             val peakHour = period.hours.indices.maxByOrNull { period.hours[it] }
                 ?.takeIf { period.hours[it] > 0L } ?: 21
 
-            // Loudest day of week
             val byDow = HashMap<DayOfWeek, Long>()
             for ((dayKey, ms) in period.dayTotals) {
                 if (ms <= 0L) continue
@@ -207,7 +207,6 @@ data class YearReprise2026Data(
             }
             val loudestEntry = byDow.maxByOrNull { it.value }
 
-            // Month-by-month totals
             val byMonth = HashMap<YearMonth, Long>()
             for ((dayKey, ms) in period.dayTotals) {
                 if (ms <= 0L) continue
@@ -217,7 +216,6 @@ data class YearReprise2026Data(
             val peakMonthEntry = byMonth.maxByOrNull { it.value }
             val quietMonthEntry = byMonth.filter { it.value > 0L }.minByOrNull { it.value }
 
-            // Longest consecutive streak across 2026
             val activeDays = period.dayTotals.filterValues { it > 0L }.keys.sorted()
             var bestStreak = 0
             var curStreak = 0
@@ -229,18 +227,15 @@ data class YearReprise2026Data(
                 prevDate = d
             }
 
-            // Fermata / Drift stats
             val fromMs = Days.startMs(period.fromDay, zone)
             val toMs = Days.startMs(period.toDay, zone) + 86_400_000L
             val inRangeLog = log.filter { it.ts in fromMs until toMs }
             val driftEvents = inRangeLog.count { it.source == "drift" || it.source == "fermata" }
             val driftShare = if (plays.isNotEmpty()) ((driftEvents * 100f) / plays.size).toInt().coerceIn(0, 100) else 0
 
-            // Finish rate (plays that listened >= 45s or >= 60% vs early skips)
             val completed = plays.count { it.listenedMs >= 45_000L }
             val finishRate = if (plays.isNotEmpty()) ((completed * 100f) / plays.size).toInt().coerceIn(0, 100) else 100
 
-            // Top song's peak month
             val topId = topSongs.firstOrNull()?.trackId
             val topSongPeakMonth = if (topId != null) {
                 plays.filter { it.trackId == topId }
@@ -248,18 +243,14 @@ data class YearReprise2026Data(
                     .maxByOrNull { it.value.size }?.key
             } else null
 
-            // Top artist distinct days
             val topArtistName = topArtists.firstOrNull()?.name
             val topArtistDays = if (topArtistName != null) {
                 plays.filter { it.artist.equals(topArtistName, ignoreCase = true) }
                     .map { Days.keyOf(it.playedAt, zone) }.toSet().size
             } else 0
 
-            // Short-lived obsession: a track outside #1 played >= 4 times inside one week
             val obsession = topSongs.drop(1).lastOrNull { it.plays >= 3 } ?: topSongs.lastOrNull()
-
-            // Sonic Identity
-            val (sonicTitle, sonicSub) = derivePersona(peakHour, finishRate, driftShare, stats.artists)
+            val (sonicTitle, sonicSubtitle) = derivePersona(peakHour, finishRate, driftShare, stats.artists)
 
             return YearReprise2026Data(
                 totalMs = totalMs,
@@ -286,88 +277,77 @@ data class YearReprise2026Data(
                 lyricQuote = topLyricLine,
                 oneWeekObsession = obsession,
                 sonicTitle = sonicTitle,
-                sonicSubtitle = sonicSub,
+                sonicSubtitle = sonicSubtitle,
                 topSongPeakMonth = topSongPeakMonth,
-                topArtistStreakDays = topArtistDays
+                topArtistStreakDays = topArtistDays,
+                repeatOnePeak = RepriseMath.onRepeat(plays),
+                skippedButKept = RepriseMath.skippedButKept(log, fromMs, toMs, plays.map { it.trackId }.toSet())
             )
         }
 
         private fun derivePersona(hour: Int, finishRate: Int, driftPct: Int, artists: Int): Pair<String, String> = when {
-            hour in 0..4 || hour >= 22 -> "Midnight Loyalist" to "You found your best music after dark and stayed with every track."
-            driftPct >= 30 -> "Signal Explorer" to "You trusted Minim Fermata to pull you into fresh corners."
-            finishRate >= 80 -> "Deep Listener" to "Rarely a skip — you let every song play its full story."
-            artists >= 40 -> "Sound Collector" to "Always curious, jumping across dozens of voices all year."
-            else -> "Repeat Architect" to "When a song hits right, you build a whole season around it."
+            hour in 0..4 || hour >= 22 -> "Midnight Loyalist" to "3am you runs this whole library."
+            driftPct >= 30 -> "Signal Explorer" to "You let Fermata take the wheel and it paid off."
+            finishRate >= 80 -> "Deep Listener" to "Rarely a skip — you actually hear songs out."
+            artists >= 40 -> "Sound Collector" to "Commitment issues? Maybe. Good taste? Definitely."
+            else -> "Repeat Architect" to "When a song hits, you build an entire season around it."
         }
     }
 }
 
 /**
- * All 26 slides in order for "Your 2026 Reprised".
+ * All 26 slides in fixed order for "Your 2026 Reprised", grouped into 4 Acts.
+ * Zero dead slides: missing stats render witty fallback copy instead of dropping slides.
  */
 object YearReprise2026Slides {
 
-    enum class SlideKind(val durationMs: Long, val shareable: Boolean = false) {
-        EMBLEM_INTRO(4_200L),
-        FIRST_NOTE(5_400L),
-        TOTAL_MINUTES(5_400L),
-        PLAYS_AND_TRACKS(5_200L),
-        LISTENING_CLOCK(5_400L),
-        LOUDEST_DAY(5_000L),
-        PEAK_MONTH(5_400L),
-        QUIETEST_MONTH(4_800L),
-        LONGEST_STREAK(5_400L),
-        FERMATA_DRIFT(5_400L),
-        FINISH_RATE(5_000L),
-        HEARTS_GIVEN(5_000L),
-        LYRICS_MOMENTS(4_800L),
-        LYRIC_STUCK(6_200L, shareable = true),
-        SONGS_5_4(5_600L),
-        SONGS_3_2(5_600L),
-        TOP_SONG_TEASER(4_500L),
-        TOP_SONG_REVEAL(6_800L, shareable = true),
-        TOP_5_SONGS(7_200L, shareable = true),
-        ARTISTS_EXPLORED(5_200L),
-        TOP_ARTIST_TEASER(4_500L),
-        TOP_ARTIST_REVEAL(6_800L, shareable = true),
-        TOP_5_ARTISTS(7_200L, shareable = true),
-        SONIC_IDENTITY(6_400L, shareable = true),
-        MIXTAPE_SAVE(6_500L),
-        SUMMARY_POSTER(8_500L, shareable = true)
+    enum class Act(val title: String) {
+        THE_START("The Start"),
+        SHAPE_OF_YEAR("The Shape of Your Year"),
+        THE_COUNTDOWN("The Countdown"),
+        WHO_YOU_ARE("Who You Are")
     }
 
-    fun plan(data: YearReprise2026Data): List<SlideKind> = buildList {
-        add(SlideKind.EMBLEM_INTRO)
-        if (data.firstSong != null) add(SlideKind.FIRST_NOTE)
-        add(SlideKind.TOTAL_MINUTES)
-        add(SlideKind.PLAYS_AND_TRACKS)
-        add(SlideKind.LISTENING_CLOCK)
-        if (data.loudestDay != null) add(SlideKind.LOUDEST_DAY)
-        if (data.peakMonth != null) add(SlideKind.PEAK_MONTH)
-        if (data.quietestMonth != null && data.quietestMonth != data.peakMonth) add(SlideKind.QUIETEST_MONTH)
-        if (data.longestStreakDays > 0) add(SlideKind.LONGEST_STREAK)
-        add(SlideKind.FERMATA_DRIFT)
-        add(SlideKind.FINISH_RATE)
-        add(SlideKind.HEARTS_GIVEN)
-        add(SlideKind.LYRICS_MOMENTS)
-        if (!data.lyricQuote.isNullOrBlank() && data.topSongs.isNotEmpty()) add(SlideKind.LYRIC_STUCK)
-        if (data.topSongs.size >= 4) add(SlideKind.SONGS_5_4)
-        if (data.topSongs.size >= 2) add(SlideKind.SONGS_3_2)
-        if (data.topSongs.isNotEmpty()) {
-            add(SlideKind.TOP_SONG_TEASER)
-            add(SlideKind.TOP_SONG_REVEAL)
-            add(SlideKind.TOP_5_SONGS)
-        }
-        if (data.uniqueArtists > 0) add(SlideKind.ARTISTS_EXPLORED)
-        if (data.topArtists.isNotEmpty()) {
-            add(SlideKind.TOP_ARTIST_TEASER)
-            add(SlideKind.TOP_ARTIST_REVEAL)
-            add(SlideKind.TOP_5_ARTISTS)
-        }
-        add(SlideKind.SONIC_IDENTITY)
-        if (data.topSongs.isNotEmpty()) add(SlideKind.MIXTAPE_SAVE)
-        add(SlideKind.SUMMARY_POSTER)
+    enum class SlideKind(
+        val act: Act,
+        val durationMs: Long,
+        val shareable: Boolean = false,
+        val isReveal: Boolean = false
+    ) {
+        EMBLEM_INTRO(Act.THE_START, 4_200L),
+        FIRST_NOTE(Act.THE_START, 5_800L),
+        TOTAL_MINUTES(Act.THE_START, 5_500L),
+        PLAYS_AND_TRACKS(Act.THE_START, 4_600L),
+        LISTENING_CLOCK(Act.THE_START, 5_800L),
+        LOUDEST_DAY(Act.THE_START, 4_600L),
+
+        PEAK_MONTH(Act.SHAPE_OF_YEAR, 5_800L),
+        QUIETEST_MONTH(Act.SHAPE_OF_YEAR, 4_500L),
+        LONGEST_STREAK(Act.SHAPE_OF_YEAR, 5_600L),
+        FERMATA_DRIFT(Act.SHAPE_OF_YEAR, 5_600L),
+        FINISH_RATE(Act.SHAPE_OF_YEAR, 5_200L),
+        HEARTS_GIVEN(Act.SHAPE_OF_YEAR, 4_400L),
+        LYRICS_MOMENTS(Act.SHAPE_OF_YEAR, 4_400L),
+        LYRIC_STUCK(Act.SHAPE_OF_YEAR, 6_400L, shareable = true),
+
+        SONGS_5_4(Act.THE_COUNTDOWN, 7_400L),
+        SONGS_3_2(Act.THE_COUNTDOWN, 7_400L),
+        TOP_SONG_TEASER(Act.THE_COUNTDOWN, 5_200L),
+        TOP_SONG_REVEAL(Act.THE_COUNTDOWN, 8_200L, shareable = true, isReveal = true),
+        TOP_5_SONGS(Act.THE_COUNTDOWN, 8_200L, shareable = true),
+        ARTISTS_EXPLORED(Act.THE_COUNTDOWN, 5_400L),
+        TOP_ARTIST_TEASER(Act.THE_COUNTDOWN, 5_200L),
+        TOP_ARTIST_REVEAL(Act.THE_COUNTDOWN, 8_200L, shareable = true, isReveal = true),
+        TOP_5_ARTISTS(Act.THE_COUNTDOWN, 8_200L, shareable = true),
+
+        SONIC_IDENTITY(Act.WHO_YOU_ARE, 6_600L, shareable = true),
+        MIXTAPE_SAVE(Act.WHO_YOU_ARE, 6_800L),
+        SUMMARY_POSTER(Act.WHO_YOU_ARE, 9_000L, shareable = true)
     }
+
+    /** Always returns all 26 slides in order so every user gets the full 26/26 experience. */
+    @Suppress("UNUSED_PARAMETER")
+    fun plan(data: YearReprise2026Data): List<SlideKind> = SlideKind.values().toList()
 
     fun monthLabel(ym: YearMonth?): String =
         ym?.month?.getDisplayName(TextStyle.FULL, Locale.ENGLISH) ?: "2026"
