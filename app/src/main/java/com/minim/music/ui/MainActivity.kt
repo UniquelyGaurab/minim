@@ -7694,9 +7694,9 @@ class MainActivity : AppCompatActivity() {
                 val today = java.time.LocalDate.now(zone)
                 val endDay = com.minim.music.data.stats.Days.key(today)
                 val period = com.minim.music.data.local.RepriseLoader.period(db, startDay, endDay)
-                val log = try { com.minim.music.data.local.RepriseQueries.FermataLog.rows(app.fermataBridge) } catch (_: Exception) { emptyList() }
+                val log = try { com.minim.music.data.local.FermataLog.rows(app.fermataBridge) } catch (_: Exception) { emptyList() }
                 val likedCount = try { db.getLikedSongs().size } catch (_: Exception) { 0 }
-                val topSongTrack = period.stats.topSongs.firstOrNull()?.let { s ->
+                val topSongTrack = period.stats.topSong?.let { s ->
                     try { db.getTracksByIds(listOf(s.trackId)).firstOrNull() } catch (_: Exception) { null }
                         ?: Track(s.trackId, s.title, s.artist, 0L, s.thumbnailUrl, "https://music.youtube.com/watch?v=${s.trackId}")
                 }

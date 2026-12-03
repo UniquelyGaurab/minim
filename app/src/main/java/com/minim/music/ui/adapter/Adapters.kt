@@ -209,6 +209,8 @@ class TrackAdapter(
     }
 
     private companion object {
+        const val VIEW_TYPE_TRACK = 0
+        const val VIEW_TYPE_FERMATA_FOOTER = 1
         const val LIFT_SCALE = 1.03f
         const val LIFT_DP = 8f
         const val LIFT_MS = 150L

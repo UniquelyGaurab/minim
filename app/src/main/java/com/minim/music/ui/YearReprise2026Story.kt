@@ -136,12 +136,12 @@ class YearReprise2026Story(
 
         if (soundOn != null) {
             soundBtn.apply {
-                setImageResource(if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up)
+                setImageResource(if (muted) R.drawable.ic_sound_off else R.drawable.ic_sound_on)
                 setColorFilter(0xFFFFFFFF.toInt())
                 setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
                 setOnClickListener {
                     muted = !muted
-                    setImageResource(if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up)
+                    setImageResource(if (muted) R.drawable.ic_sound_off else R.drawable.ic_sound_on)
                     onSound(!muted)
                 }
             }

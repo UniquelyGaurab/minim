@@ -168,8 +168,31 @@ data class YearReprise2026Data(
             val totalMs = stats.totalMs
             val totalMinutes = (totalMs / 60_000L).coerceAtLeast(if (totalMs > 0L) 1L else 0L)
             val firstSong = plays.firstOrNull()
-            val topSongs = stats.topSongs.take(5)
-            val topArtists = stats.topArtists.take(5)
+            val topSongs = StatsEngine.rankSongs(plays, period.listens).take(5)
+            val artistMs = HashMap<String, Long>()
+            val artistNameMap = HashMap<String, String>()
+            val artistPlays = HashMap<String, Int>()
+            for (l in period.listens) {
+                val n = StatsEngine.primaryArtist(l.artist)
+                val k = StatsEngine.artistKey(n)
+                if (k.isNotEmpty()) {
+                    artistNameMap.putIfAbsent(k, n)
+                    artistMs[k] = (artistMs[k] ?: 0L) + l.ms
+                }
+            }
+            for (p in plays) {
+                val n = StatsEngine.primaryArtist(p.artist)
+                val k = StatsEngine.artistKey(n)
+                if (k.isNotEmpty()) {
+                    artistNameMap.putIfAbsent(k, n)
+                    artistPlays[k] = (artistPlays[k] ?: 0) + 1
+                    if (!p.tracked) artistMs[k] = (artistMs[k] ?: 0L) + StatsEngine.estimateMs(p)
+                }
+            }
+            val topArtists = artistPlays.entries
+                .map { (k, cnt) -> TopArtist(artistNameMap[k] ?: k, artistMs[k] ?: 0L, cnt) }
+                .sortedWith(compareByDescending<TopArtist> { it.plays }.thenByDescending { it.ms })
+                .take(5)
 
             // Peak hour
             val peakHour = period.hours.indices.maxByOrNull { period.hours[it] }
