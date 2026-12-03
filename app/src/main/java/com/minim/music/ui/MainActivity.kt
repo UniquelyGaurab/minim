@@ -7722,7 +7722,7 @@ class MainActivity : AppCompatActivity() {
                 val topTrack = data2026.topSongs.firstOrNull()?.let { resolveTrack(it.trackId, it.title, it.artist, it.thumbnailUrl) }
                 val opener = act1Track ?: act2Track ?: topTrack
                 val music = if (opener != null) {
-                    val m = com.minim.music.playback.RecapMusic(this@MainActivity)
+                    val m = com.minim.music.playback.RecapMusic(this@MainActivity).apply { startFraction = 0.35f }
                     m.play(opener)
                     recapMusic = m
                     true

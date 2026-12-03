@@ -94,7 +94,7 @@ object LandscapeMetrics {
         val d = density.coerceAtLeast(1f)
         fun px(dpVal: Float) = (dpVal * d).roundToInt()
 
-        val baseBottomPad = px(20f)
+        val baseBottomPad = px(24f)
         val minGap = px(12f)
         val maxGap = px(34f)
         val minChrome = statusHeightPx + lyricHeightPx + deckBelowLyricPx + baseBottomPad + minGap * 6
@@ -115,7 +115,7 @@ object LandscapeMetrics {
         return PortraitNowPlayingRhythm(
             artSizePx = artSize,
             visualGapPx = gap,
-            statusTopMarginPx = (gap - topBarInset + extraTop).coerceAtLeast(px(2f)),
+            statusTopMarginPx = (gap - topBarInset + extraTop).coerceIn(px(2f), gap),
             statusBottomMarginPx = gap,
             deckPaddingTopPx = (gap - lyricInnerInset).coerceAtLeast(px(2f)),
             lyricGapPx = (gap - lyricInnerInset).coerceAtLeast(px(4f)),

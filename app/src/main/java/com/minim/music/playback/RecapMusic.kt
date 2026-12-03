@@ -36,6 +36,7 @@ class RecapMusic(context: Context) {
     private var level = 0f
     private var fade: Runnable? = null
     private var started = false
+    var startFraction: Float = 0.3f
 
     init {
         val app = MinimApp.instance
@@ -71,7 +72,7 @@ class RecapMusic(context: Context) {
                 if (state == Player.STATE_READY && !started) {
                     started = true
                     val dur = player.duration
-                    val at = startAt(if (dur > 0) dur else 0L)
+                    val at = startAt(if (dur > 0) dur else 0L, startFraction)
                     if (at > 0L) player.seekTo(at)
                     fadeTo(if (muted) 0f else VOLUME, 1_600L)
                 }
@@ -186,9 +187,9 @@ class RecapMusic(context: Context) {
          * Where the song starts: about a third in (usually past the intro, near the chorus),
          * never so late that it ends almost at once. Short or unknown lengths start at the top.
          */
-        fun startAt(durationMs: Long): Long {
+        fun startAt(durationMs: Long, fraction: Float = 0.3f): Long {
             if (durationMs < 60_000L) return 0L
-            return (durationMs * 0.35).toLong().coerceAtMost(durationMs - 45_000L).coerceAtLeast(0L)
+            return (durationMs * fraction).toLong().coerceAtMost(durationMs - 45_000L).coerceAtLeast(0L)
         }
     }
 }
