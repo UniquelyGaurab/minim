@@ -6095,7 +6095,15 @@ class MainActivity : AppCompatActivity() {
                     showTrackOptions(null, t, queueIndex = index)
                 }
             },
-            haptic = { v, type -> haptic(v, type) }
+            haptic = { v, type -> haptic(v, type) },
+            onTuneDrift = {
+                haptic(screenQueue)
+                showDriftSheet()
+            },
+            onRefreshDrift = {
+                haptic(screenQueue)
+                app.playbackController.refreshDriftQueue()
+            }
         )
         queueList = findViewById<RecyclerView>(R.id.queue_list).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
@@ -12118,6 +12126,9 @@ class MainActivity : AppCompatActivity() {
             onBadgeTap = { v ->
                 haptic(v)
                 showDriftSheet()
+            },
+            onStateChanged = { driftingSong, label ->
+                if (::queueAdapter.isInitialized) queueAdapter.setDriftFooter(driftingSong, label)
             }
         )
         driftUi.applyPalette(pal, if (isTakeoverActive) null else themeHomePal)
@@ -12125,17 +12136,19 @@ class MainActivity : AppCompatActivity() {
         val isStory = currentTrack != null && com.minim.music.data.stories.StoryTracks.isStory(currentTrack)
         driftUi.update(app.playbackController.driftActive.value, isStory, app.playbackController.driftExplore)
 
-        findViewById<View>(R.id.home_drift)?.setOnClickListener { v ->
+        val onDriftPillTap = View.OnClickListener { v ->
             haptic(v)
             val pc = app.playbackController
             // Drifting already: the pill opens the dial & Stop Drift sheet instead of starting over
-            if (pc.driftActive.value) { showDriftSheet(); return@setOnClickListener }
+            if (pc.driftActive.value) { showDriftSheet(); return@OnClickListener }
             pc.startDrift { ok ->
                 if (ok) return@startDrift
                 val online = (getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).activeNetwork != null
                 showNote(getString(if (online) R.string.drift_empty else R.string.drift_empty_offline))
             }
         }
+        findViewById<View>(R.id.home_drift)?.setOnClickListener(onDriftPillTap)
+        findViewById<View>(R.id.queue_drift)?.setOnClickListener(onDriftPillTap)
     }
 
     private fun driftDialLabel(value: Float = app.playbackController.driftExplore): String =

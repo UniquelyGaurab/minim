@@ -414,7 +414,15 @@
     <string name="gemini_starter_roast_msg">Roast my music taste</string>
     <string name="gemini_starter_playlist_msg">Make me a playlist from what I\'ve been playing</string>
     <string name="gemini_starter_translate_msg">Translate the lyrics of this song</string>
+    <string name="gemini_empty_title">What are we listening to?</string>
     <string name="gemini_empty">Ask for a vibe, a playlist, lyrics in English, or a song you only half remember.</string>
+    <string name="gemini_context_kicker">About this track</string>
+    <string name="gemini_starter_roast_sub">Playful take on your taste</string>
+    <string name="gemini_starter_playlist_sub">Built from recent plays</string>
+    <string name="gemini_starter_translate_sub">Line-by-line in English</string>
+    <string name="gemini_starter_vibe">Set a vibe</string>
+    <string name="gemini_starter_vibe_sub">Match your mood right now</string>
+    <string name="gemini_starter_vibe_msg">Suggest songs for a late-night chill vibe based on what I like</string>
     <string name="gemini_liked">♥ Liked %1$s</string>
     <string name="gemini_like_undone">Like undone</string>
     <string name="gemini_undo">Undo</string>
@@ -887,6 +895,10 @@
     <string name="recap_guess_reveal">It was this one.</string>
     <!-- 7.1.0: Drift (endless personal radio) and Smart Shuffle -->
     <string name="drift_pill">Drift</string>
+    <string name="queue_fermata_title">Minim Fermata · %s</string>
+    <string name="queue_fermata_sub">On-device engine · Queues the next few tracks as you listen so your queue stays fresh.</string>
+    <string name="queue_fermata_tune">Tune vibe</string>
+    <string name="queue_fermata_refresh">Refresh picks</string>
     <string name="drift_drifting">Drifting</string>
     <string name="drift_open_desc">Start Drift, an endless radio from your taste</string>
     <string name="drift_drifting_desc">Drifting. Tap to choose Comfort, Balanced or Explore</string>

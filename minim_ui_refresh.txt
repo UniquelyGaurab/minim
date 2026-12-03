@@ -1,0 +1,1477 @@
+diff --git a/app/src/main/java/com/minim/music/playback/PlaybackController.kt b/app/src/main/java/com/minim/music/playback/PlaybackController.kt
+index aaf204a..d0830fd 100644
+--- a/app/src/main/java/com/minim/music/playback/PlaybackController.kt
++++ b/app/src/main/java/com/minim/music/playback/PlaybackController.kt
+@@ -702,6 +702,8 @@ class PlaybackController(
+     }
+ 
+     /** Drift stops choosing (another song or list was played, or the queue was cleared). */
++    fun refreshDriftQueue() = driftSafe { driftFill(replace = true) }
++
+     fun stopDrift() {
+         if (!_driftActive.value && driftStartJob?.isActive != true) return
+         driftSession++
+diff --git a/app/src/main/java/com/minim/music/ui/DriftUi.kt b/app/src/main/java/com/minim/music/ui/DriftUi.kt
+index 4594b9b..56a6aff 100644
+--- a/app/src/main/java/com/minim/music/ui/DriftUi.kt
++++ b/app/src/main/java/com/minim/music/ui/DriftUi.kt
+@@ -55,7 +55,8 @@ object DriftUiLogic {
+ class DriftUiController(
+     root: View,
+     private val animationsOn: () -> Boolean,
+-    private val onBadgeTap: (View) -> Unit
++    private val onBadgeTap: (View) -> Unit,
++    private val onStateChanged: ((Boolean, String) -> Unit)? = null
+ ) {
+     private val context = root.context
+     private val density = context.resources.displayMetrics.density
+@@ -67,6 +68,12 @@ class DriftUiController(
+     private val homeText: TextView? = root.findViewById(R.id.home_drift_text)
+     private val homeListening: TextView? = root.findViewById(R.id.home_listening)
+ 
++    // Up Next (Queue) header Drift pill
++    private val queuePill: View? = root.findViewById(R.id.queue_drift)
++    private val queueDot: View? = root.findViewById(R.id.queue_drift_dot)
++    private val queueIcon: ImageView? = root.findViewById(R.id.queue_drift_icon)
++    private val queueText: TextView? = root.findViewById(R.id.queue_drift_text)
++
+     // Now Playing views
+     private val npVibing: TextView? = root.findViewById(R.id.np_vibing)
+     private val npBadge: View? = root.findViewById(R.id.np_drift_badge)
+@@ -107,8 +114,10 @@ class DriftUiController(
+         isStory = currentTrackIsStory
+         explore = driftExplore
+         renderHome()
++        renderQueuePill()
+         renderNowPlaying()
+         syncPulses()
++        onStateChanged?.invoke(DriftUiLogic.isDriftingSong(active, currentTrackIsStory), dialLabel(driftExplore))
+     }
+ 
+     /** Updates just the dial value (e.g. while scrubbing in the Drift sheet). */
+@@ -116,6 +125,7 @@ class DriftUiController(
+         if (explore == driftExplore) return
+         explore = driftExplore
+         renderNowPlayingBadgeText()
++        onStateChanged?.invoke(DriftUiLogic.isDriftingSong(driftActive, isStory), dialLabel(explore))
+     }
+ 
+     /** Lifecycle visibility hooks so zero frames run in background or behind other screens. */
+@@ -137,6 +147,7 @@ class DriftUiController(
+         lastPal = pal
+         homeOverridePal = homePal
+         paintHomePill(homePal ?: pal)
++        paintQueuePill(pal)
+         paintNowPlayingBadge(pal)
+     }
+ 
+@@ -167,6 +178,29 @@ class DriftUiController(
+         paintHomePill(homeOverridePal ?: lastPal)
+     }
+ 
++    private fun renderQueuePill() {
++        val active = driftActive
++        queueText?.text = context.getString(if (active) R.string.drift_drifting else R.string.drift_pill)
++        queuePill?.contentDescription = context.getString(
++            if (active) R.string.drift_drifting_desc else R.string.drift_open_desc
++        )
++        queueDot?.visibility = if (active) View.VISIBLE else View.GONE
++        queuePill?.setBackgroundResource(if (active) R.drawable.shape_pill else R.drawable.shape_pill_outline)
++        queueIcon?.tag = if (active) "tint:bg" else "tint:fg"
++        queueText?.tag = if (active) "text:bg" else "text:fg"
++        queueDot?.tag = if (active) "fill:bg" else "fill:fg"
++        paintQueuePill(lastPal)
++    }
++
++    private fun paintQueuePill(p: Pal) {
++        val pill = queuePill ?: return
++        pill.backgroundTintList = ColorStateList.valueOf(p.fg)
++        val contentColor = if (driftActive) p.bg else p.fg
++        queueIcon?.imageTintList = ColorStateList.valueOf(contentColor)
++        queueText?.setTextColor(contentColor)
++        queueDot?.backgroundTintList = ColorStateList.valueOf(contentColor)
++    }
++
+     private fun renderNowPlaying() {
+         val showBadge = DriftUiLogic.isDriftingSong(driftActive, isStory)
+         npVibing?.visibility = if (showBadge) View.GONE else View.VISIBLE
+diff --git a/app/src/main/java/com/minim/music/ui/FullscreenLyrics.kt b/app/src/main/java/com/minim/music/ui/FullscreenLyrics.kt
+index affb239..6f8f0ad 100644
+--- a/app/src/main/java/com/minim/music/ui/FullscreenLyrics.kt
++++ b/app/src/main/java/com/minim/music/ui/FullscreenLyrics.kt
+@@ -127,9 +127,14 @@ class FullscreenLyrics(
+         ResourcesCompat.getFont(overlay.context, R.font.poppins_regular)
+     )
+     /** 5.6.0: AI translation button (top right) and its failure note (top middle). */
++    private val actionCapsule: android.widget.LinearLayout = overlay.findViewById(R.id.fs_action_capsule)
++    private val actionDivider: View = overlay.findViewById(R.id.fs_action_divider)
+     private val translateBtn: ImageView = overlay.findViewById(R.id.fs_translate)
+     /** 6.6.0: share lyrics as a card. */
+     private val shareBtn: ImageView = overlay.findViewById(R.id.fs_share)
++    private val actionCapsuleBg = android.graphics.drawable.GradientDrawable().apply {
++        cornerRadius = 999f * overlay.resources.displayMetrics.density
++    }
+     private val aiBadge: View? = overlay.findViewById(R.id.fs_ai_badge)
+     private val selectFont = runCatching { ResourcesCompat.getFont(overlay.context, R.font.poppins_semibold) }.getOrNull()
+     /** 6.6.0: select mode's bottom row: "2/5" and the Share pill. */
+@@ -296,7 +301,8 @@ class FullscreenLyrics(
+         bar.onEdge = { host.edgeTick(bar) }
+         seekPill.background = seekPillBg
+         overlay.excludeView = bar
+-        overlay.moreExcluded = listOf(translateBtn, translateNote, captionPill, ai.panel, ai.redo, shareBtn, selectBar, selectHint)
++        actionCapsule.background = actionCapsuleBg
++        overlay.moreExcluded = listOf(actionCapsule, translateBtn, translateNote, captionPill, ai.panel, ai.redo, shareBtn, selectBar, selectHint)
+         setUpSelect()
+         ai.onListHidden = { hidden ->
+             list.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+@@ -304,6 +310,7 @@ class FullscreenLyrics(
+             if (hidden) hideTranslateNote()
+             if (hidden) cancelSelect()
+             refreshShareButton()
++            syncActionCapsule()
+         }
+         captionPill.setOnClickListener {
+             if (state != State.OPEN || captionPill.visibility != View.VISIBLE) return@setOnClickListener
+@@ -707,10 +714,11 @@ class FullscreenLyrics(
+         list.translationY = lift
+         message.alpha = a * MESSAGE_ALPHA
+         message.translationY = lift
+-        translateBtn.alpha = a
++        actionCapsule.alpha = a
++        translateBtn.alpha = 1f
+         translateNote.alpha = a
+         captionPill.alpha = a
+-        shareBtn.alpha = a
++        shareBtn.alpha = 1f
+         selectBar.alpha = a
+         ai.setAlpha(a, lift)
+         if (selection != null) aiBadge?.alpha = 0f
+@@ -947,15 +955,12 @@ class FullscreenLyrics(
+         styleSelectControls()
+     }
+ 
+-    /** Share sits just left of translate, or where translate is when that's hidden; the bar above the progress bar. */
++    /** Positions the top-right action capsule and the bottom selection bar. */
+     private fun placeShareControls(top: Int) {
+-        val transShown = translateBtn.visibility == View.VISIBLE
+-        val end = dp(14f).toInt() + if (transShown) dp(44f + 2f).toInt() else 0
+-        (shareBtn.layoutParams as? FrameLayout.LayoutParams)?.let {
+-            if (it.topMargin != top || it.marginEnd != end) {
++        (actionCapsule.layoutParams as? FrameLayout.LayoutParams)?.let {
++            if (it.topMargin != top) {
+                 it.topMargin = top
+-                it.marginEnd = end
+-                shareBtn.layoutParams = it
++                actionCapsule.layoutParams = it
+             }
+         }
+         val barBottom = insetBottom + dp(BAR_BOTTOM_DP + BAR_HEIGHT_DP + SELECT_BAR_GAP_DP).toInt()
+@@ -980,12 +985,24 @@ class FullscreenLyrics(
+         val v = if (show) View.VISIBLE else View.GONE
+         if (shareBtn.visibility != v) {
+             shareBtn.visibility = v
+-            shareBtn.alpha = FullscreenLyricsLook.linesAlpha(mix)
+         }
+         if (!show) cancelSelect()
++        syncActionCapsule()
+         placeShareControls(insetTop + dp(TRANSLATE_TOP_DP).toInt())
+     }
+ 
++    private fun syncActionCapsule() {
++        val shareShown = shareBtn.visibility == View.VISIBLE
++        val transShown = translateBtn.visibility == View.VISIBLE
++        val any = shareShown || transShown
++        val capsuleVis = if (any) View.VISIBLE else View.GONE
++        if (actionCapsule.visibility != capsuleVis) {
++            actionCapsule.visibility = capsuleVis
++            if (any) actionCapsule.alpha = FullscreenLyricsLook.linesAlpha(mix)
++        }
++        actionDivider.visibility = if (shareShown && transShown) View.VISIBLE else View.GONE
++    }
++
+     private fun styleSelectControls() {
+         shareBtn.imageTintList = ColorStateList.valueOf(ink)
+         selectCount.setTextColor((ink and 0x00FFFFFF) or (0xB3 shl 24))
+@@ -1358,6 +1375,7 @@ class FullscreenLyrics(
+         langPlan = data?.let { d -> LyricLanguage.plan(d.lines.map { it.text }) }
+         val show = langPlan?.showButton == true
+         translateBtn.visibility = if (show) View.VISIBLE else View.GONE
++        syncActionCapsule()
+         refreshShareButton()
+         styleTranslateControls()
+         if (show && translateOn && state != State.CLOSED) startTranslation(animate = state == State.OPEN)
+@@ -1593,12 +1611,7 @@ class FullscreenLyrics(
+     private fun placeTranslateControls() {
+         val top = insetTop + dp(TRANSLATE_TOP_DP).toInt()
+         placeShareControls(top)
+-        (translateBtn.layoutParams as? FrameLayout.LayoutParams)?.let {
+-            if (it.topMargin != top) {
+-                it.topMargin = top
+-                translateBtn.layoutParams = it
+-            }
+-        }
++
+         val noteTop = top + dp(TRANSLATE_NOTE_SHIFT_DP).toInt()
+         (translateNote.layoutParams as? FrameLayout.LayoutParams)?.let {
+             if (it.topMargin != noteTop) {
+@@ -1618,6 +1631,10 @@ class FullscreenLyrics(
+ 
+     /** Ink colours; a soft filled circle behind the icon while translations are on. */
+     private fun styleTranslateControls() {
++        val strokeW = (1f * overlay.resources.displayMetrics.density).toInt().coerceAtLeast(1)
++        actionCapsuleBg.setColor((ink and 0x00FFFFFF) or (0x18 shl 24))
++        actionCapsuleBg.setStroke(strokeW, (ink and 0x00FFFFFF) or (0x38 shl 24))
++        actionDivider.setBackgroundColor((ink and 0x00FFFFFF) or (0x30 shl 24))
+         translateBtn.imageTintList = ColorStateList.valueOf(ink)
+         translateOnBg.setColor((ink and 0x00FFFFFF) or (TRANSLATE_ON_FILL shl 24))
+         val bg = if (translateOn) translateOnBg else null
+diff --git a/app/src/main/java/com/minim/music/ui/GeminiChatPanel.kt b/app/src/main/java/com/minim/music/ui/GeminiChatPanel.kt
+index e2bb938..78769f4 100644
+--- a/app/src/main/java/com/minim/music/ui/GeminiChatPanel.kt
++++ b/app/src/main/java/com/minim/music/ui/GeminiChatPanel.kt
+@@ -102,6 +102,7 @@ class GeminiChatPanel(
+     private val modelLabel: TextView = root.findViewById(R.id.gemini_model_label)
+     private val newChat: TextView = root.findViewById(R.id.gemini_new)
+     private val contextChip: View = root.findViewById(R.id.gemini_context)
++    private val contextArt: ImageView = root.findViewById&lt;ImageView&gt;(R.id.gemini_context_art).apply { clipToOutline = true }
+     private val contextText: TextView = root.findViewById(R.id.gemini_context_text)
+     private val scroll: NestedScrollView = root.findViewById(R.id.gemini_scroll)
+     private val list: LinearLayout = root.findViewById(R.id.gemini_list)
+@@ -200,6 +201,7 @@ class GeminiChatPanel(
+         starter(R.id.gemini_starter_roast, R.string.gemini_starter_roast_msg)
+         starter(R.id.gemini_starter_playlist, R.string.gemini_starter_playlist_msg)
+         starter(R.id.gemini_starter_translate, R.string.gemini_starter_translate_msg)
++        starter(R.id.gemini_starter_vibe, R.string.gemini_starter_vibe_msg)
+ 
+         // the input rides up with the keyboard, frame by frame
+         ViewCompat.setWindowInsetsAnimationCallback(
+@@ -661,7 +663,8 @@ class GeminiChatPanel(
+         if (song == null) {
+             contextChip.visibility = View.GONE
+         } else {
+-            contextText.text = "♪  " + song.title
++            contextText.text = if (song.artist.isNotBlank()) "${song.title} · ${song.artist}" else song.title
++            host.loadArt(contextArt, song.thumbnailUrl, dp(34))
+             contextChip.visibility = View.VISIBLE
+             contextChip.alpha = 1f
+             contextChip.scaleX = 1f
+@@ -728,13 +731,22 @@ class GeminiChatPanel(
+         val v: View = if (host.needsKeyUpFront()) {
+             errorView(GeminiProblem.NoKey, retry = false)
+         } else {
+-            TextView(root.context).apply {
+-                setTextAppearance(R.style.MinimText)
+-                text = res.getString(R.string.gemini_empty)
+-                textSize = 14f
+-                tag = "text:muted"
+-                gravity = Gravity.CENTER
+-                setPadding(dp(12), dp(28), dp(12), dp(12))
++            LinearLayout(root.context).apply {
++                orientation = LinearLayout.VERTICAL
++                setPadding(dp(4), dp(22), dp(4), dp(12))
++                addView(TextView(root.context).apply {
++                    setTextAppearance(R.style.MinimText_Bold)
++                    text = res.getString(R.string.gemini_empty_title)
++                    textSize = 22f
++                    tag = "text:fg"
++                })
++                addView(TextView(root.context).apply {
++                    setTextAppearance(R.style.MinimText)
++                    text = res.getString(R.string.gemini_empty)
++                    textSize = 13f
++                    tag = "text:muted"
++                    setPadding(0, dp(6), 0, 0)
++                })
+             }
+         }
+         placeholder = v
+diff --git a/app/src/main/java/com/minim/music/ui/LandscapeUi.kt b/app/src/main/java/com/minim/music/ui/LandscapeUi.kt
+index f9fcb69..92cc118 100644
+--- a/app/src/main/java/com/minim/music/ui/LandscapeUi.kt
++++ b/app/src/main/java/com/minim/music/ui/LandscapeUi.kt
+@@ -57,6 +57,8 @@ object LandscapeMetrics {
+         val statusBottomMarginPx: Int,
+         val deckPaddingTopPx: Int,
+         val lyricGapPx: Int,
++        val metaGapPx: Int,
++        val controlsGapPx: Int,
+         val deckPaddingBottomPx: Int
+     )
+ 
+@@ -92,18 +94,17 @@ object LandscapeMetrics {
+         val d = density.coerceAtLeast(1f)
+         fun px(dpVal: Float) = (dpVal * d).roundToInt()
+ 
+-        val baseBottomPad = px(24f)
++        val baseBottomPad = px(20f)
+         val minGap = px(12f)
+-        val maxGap = px(26f)
+-        val minChrome = statusHeightPx + lyricHeightPx + deckBelowLyricPx + baseBottomPad + minGap * 4
++        val maxGap = px(34f)
++        val minChrome = statusHeightPx + lyricHeightPx + deckBelowLyricPx + baseBottomPad + minGap * 6
+         val artSize = portraitNowPlayingArtPx(widthPx, availHeightPx, minChrome, d)
+ 
+         val fixedHeight = statusHeightPx + artSize + lyricHeightPx + deckBelowLyricPx + baseBottomPad
+         val spare = (availHeightPx - fixedHeight).coerceAtLeast(0)
+-        val gap = (spare / 4f).roundToInt().coerceIn(px(8f), maxGap)
+-        val excess = (spare - gap * 4).coerceAtLeast(0)
+-        // Uplift upper half gently on very tall phones while keeping bottom controls off the floor
+-        val extraTop = (excess * 0.35f).roundToInt()
++        val gap = (spare / 6f).roundToInt().coerceIn(px(10f), maxGap)
++        val excess = (spare - gap * 6).coerceAtLeast(0)
++        val extraTop = (excess * 0.4f).roundToInt()
+         val extraBottom = excess - extraTop
+ 
+         // np_back (28dp) sits centered inside np_top_bar (40dp) -> 6dp trailing air at top bar bottom.
+@@ -118,6 +119,8 @@ object LandscapeMetrics {
+             statusBottomMarginPx = gap,
+             deckPaddingTopPx = (gap - lyricInnerInset).coerceAtLeast(px(2f)),
+             lyricGapPx = (gap - lyricInnerInset).coerceAtLeast(px(4f)),
++            metaGapPx = gap,
++            controlsGapPx = gap,
+             deckPaddingBottomPx = baseBottomPad + extraBottom
+         )
+     }
+@@ -464,8 +467,8 @@ class LandscapeController(
+             val lyricH = dp(56f)
+             setHeight(npLyric, lyricH)
+             setHeight(npGapLyric, 0)
+-            setHeight(npGapMeta, dp(14f))
+-            setHeight(npGapControls, dp(16f))
++            setHeight(npGapMeta, 0)
++            setHeight(npGapControls, 0)
+             (npPillRow?.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                 if (lp.gravity != Gravity.CENTER_HORIZONTAL) {
+                     lp.gravity = Gravity.CENTER_HORIZONTAL
+@@ -501,6 +504,8 @@ class LandscapeController(
+                 height = rhythm.artSizePx
+             }
+             setHeight(npGapLyric, rhythm.lyricGapPx)
++            setHeight(npGapMeta, rhythm.metaGapPx)
++            setHeight(npGapControls, rhythm.controlsGapPx)
+             deck.setPadding(0, rhythm.deckPaddingTopPx, 0, rhythm.deckPaddingBottomPx)
+             deck.updateLayoutParams<LinearLayout.LayoutParams> {
+                 width = wantedWidth
+diff --git a/app/src/main/java/com/minim/music/ui/MainActivity.kt b/app/src/main/java/com/minim/music/ui/MainActivity.kt
+index a7e7aeb..fbeda36 100644
+--- a/app/src/main/java/com/minim/music/ui/MainActivity.kt
++++ b/app/src/main/java/com/minim/music/ui/MainActivity.kt
+@@ -6095,7 +6095,15 @@ class MainActivity : AppCompatActivity() {
+                     showTrackOptions(null, t, queueIndex = index)
+                 }
+             },
+-            haptic = { v, type -> haptic(v, type) }
++            haptic = { v, type -> haptic(v, type) },
++            onTuneDrift = {
++                haptic(screenQueue)
++                showDriftSheet()
++            },
++            onRefreshDrift = {
++                haptic(screenQueue)
++                app.playbackController.refreshDriftQueue()
++            }
+         )
+         queueList = findViewById<RecyclerView>(R.id.queue_list).apply {
+             layoutManager = LinearLayoutManager(this@MainActivity)
+@@ -12118,6 +12126,9 @@ class MainActivity : AppCompatActivity() {
+             onBadgeTap = { v ->
+                 haptic(v)
+                 showDriftSheet()
++            },
++            onStateChanged = { driftingSong, label ->
++                if (::queueAdapter.isInitialized) queueAdapter.setDriftFooter(driftingSong, label)
+             }
+         )
+         driftUi.applyPalette(pal, if (isTakeoverActive) null else themeHomePal)
+@@ -12125,17 +12136,19 @@ class MainActivity : AppCompatActivity() {
+         val isStory = currentTrack != null && com.minim.music.data.stories.StoryTracks.isStory(currentTrack)
+         driftUi.update(app.playbackController.driftActive.value, isStory, app.playbackController.driftExplore)
+ 
+-        findViewById<View>(R.id.home_drift)?.setOnClickListener { v ->
++        val onDriftPillTap = View.OnClickListener { v ->
+             haptic(v)
+             val pc = app.playbackController
+             // Drifting already: the pill opens the dial & Stop Drift sheet instead of starting over
+-            if (pc.driftActive.value) { showDriftSheet(); return@setOnClickListener }
++            if (pc.driftActive.value) { showDriftSheet(); return@OnClickListener }
+             pc.startDrift { ok ->
+                 if (ok) return@startDrift
+                 val online = (getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).activeNetwork != null
+                 showNote(getString(if (online) R.string.drift_empty else R.string.drift_empty_offline))
+             }
+         }
++        findViewById<View>(R.id.home_drift)?.setOnClickListener(onDriftPillTap)
++        findViewById<View>(R.id.queue_drift)?.setOnClickListener(onDriftPillTap)
+     }
+ 
+     private fun driftDialLabel(value: Float = app.playbackController.driftExplore): String =
+diff --git a/app/src/main/java/com/minim/music/ui/adapter/Adapters.kt b/app/src/main/java/com/minim/music/ui/adapter/Adapters.kt
+index 09fb24e..2f58486 100644
+--- a/app/src/main/java/com/minim/music/ui/adapter/Adapters.kt
++++ b/app/src/main/java/com/minim/music/ui/adapter/Adapters.kt
+@@ -224,6 +224,19 @@ class TrackAdapter(
+         onBindViewHolder(holder, position)
+     }
+ 
++    class FermataFooterHolder(view: View) : RecyclerView.ViewHolder(view) {
++        private val title: TextView = view.findViewById(R.id.queue_fermata_title)
++        private val tune: View = view.findViewById(R.id.queue_fermata_tune)
++        private val refresh: View = view.findViewById(R.id.queue_fermata_refresh)
++
++        fun bind(modeLabel: String, pal: Pal, onTune: () -> Unit, onRefresh: () -> Unit) {
++            title.text = itemView.resources.getString(R.string.queue_fermata_title, modeLabel)
++            tune.setOnClickListener { onTune() }
++            refresh.setOnClickListener { onRefresh() }
++            Painter.paint(itemView, pal)
++        }
++    }
++
+     class Holder(view: View) : RecyclerView.ViewHolder(view) {
+         // clipToOutline keeps the press ripple inside the rounded row
+         val card: View = view.findViewById&lt;View&gt;(R.id.track_card).apply { clipToOutline = true }
+@@ -533,6 +546,19 @@ class GridTileAdapter(
+         onBindViewHolder(holder, position)
+     }
+ 
++    class FermataFooterHolder(view: View) : RecyclerView.ViewHolder(view) {
++        private val title: TextView = view.findViewById(R.id.queue_fermata_title)
++        private val tune: View = view.findViewById(R.id.queue_fermata_tune)
++        private val refresh: View = view.findViewById(R.id.queue_fermata_refresh)
++
++        fun bind(modeLabel: String, pal: Pal, onTune: () -> Unit, onRefresh: () -> Unit) {
++            title.text = itemView.resources.getString(R.string.queue_fermata_title, modeLabel)
++            tune.setOnClickListener { onTune() }
++            refresh.setOnClickListener { onRefresh() }
++            Painter.paint(itemView, pal)
++        }
++    }
++
+     class Holder(view: View) : RecyclerView.ViewHolder(view) {
+         private val ringBox: View = view.findViewById(R.id.tile_ring_box)
+         private val ring: com.minim.music.ui.ProgressRing = view.findViewById(R.id.tile_ring)
+@@ -687,8 +713,10 @@ class QueueAdapter(
+     private val onRemove: (id: String, queueIndex: Int) -> Unit,
+     /** v4.8: long-press a queue row for the song menu (queue index). */
+     private val onLongClick: (Int) -> Unit = {},
+-    private val haptic: (View, Int) -> Unit = { _, _ -> }
+-) : RecyclerView.Adapter<QueueAdapter.Holder>() {
++    private val haptic: (View, Int) -> Unit = { _, _ -> },
++    private val onTuneDrift: () -> Unit = {},
++    private val onRefreshDrift: () -> Unit = {}
++) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+ 
+     /** 5.5.1: a song row is being dragged by its handle. */
+     var isDragging = false
+@@ -707,6 +735,8 @@ class QueueAdapter(
+     private var dragFromShown = -1
+     private var dragId: String? = null
+     private var dragOffset = 0
++    private var driftFooterActive = false
++    private var driftModeLabel = ""
+ 
+     private val touchHelper = ItemTouchHelper(DragCallback())
+ 
+@@ -779,14 +809,33 @@ class QueueAdapter(
+     private fun redrawAll() = notifyDataSetChanged()
+ 
+     /** 5.5.1: every row drawn again (a remove that didn't go through puts its row back). */
++    fun setDriftFooter(active: Boolean, modeLabel: String) {
++        if (driftFooterActive == active && driftModeLabel == modeLabel) return
++        driftFooterActive = active
++        driftModeLabel = modeLabel
++        if (!isDragging) redrawAll()
++    }
++
+     fun redraw() = redrawAll()
+ 
+-    override fun getItemCount(): Int = shown.size
++    private fun hasFooter(): Boolean = driftFooterActive && shown.isNotEmpty()
++
++    override fun getItemCount(): Int = shown.size + if (hasFooter()) 1 else 0
++
++    override fun getItemViewType(position: Int): Int =
++        if (hasFooter() && position == shown.size) VIEW_TYPE_FERMATA_FOOTER else VIEW_TYPE_TRACK
+ 
+-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(inflate(parent, R.layout.item_queue_track))
++    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder =
++        if (viewType == VIEW_TYPE_FERMATA_FOOTER) FermataFooterHolder(inflate(parent, R.layout.item_queue_fermata_footer))
++        else Holder(inflate(parent, R.layout.item_queue_track))
+ 
+     @android.annotation.SuppressLint("ClickableViewAccessibility")
+-    override fun onBindViewHolder(holder: Holder, position: Int) {
++    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
++        if (holder is FermataFooterHolder) {
++            holder.bind(driftModeLabel, pal, onTuneDrift, onRefreshDrift)
++            return
++        }
++        holder as Holder
+         val track = shown[position]
+         val pinned = QueueEdit.isPinned(position, activeIndex)
+         holder.bind(track, pinned, artwork, pal)
+@@ -817,7 +866,8 @@ class QueueAdapter(
+         }
+     }
+ 
+-    override fun onViewRecycled(holder: Holder) {
++    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
++        if (holder !is Holder) return
+         holder.itemView.animate().cancel()
+         holder.itemView.alpha = 1f
+         holder.itemView.translationX = 0f
+@@ -939,6 +989,19 @@ class QueueAdapter(
+         }
+     }
+ 
++    class FermataFooterHolder(view: View) : RecyclerView.ViewHolder(view) {
++        private val title: TextView = view.findViewById(R.id.queue_fermata_title)
++        private val tune: View = view.findViewById(R.id.queue_fermata_tune)
++        private val refresh: View = view.findViewById(R.id.queue_fermata_refresh)
++
++        fun bind(modeLabel: String, pal: Pal, onTune: () -> Unit, onRefresh: () -> Unit) {
++            title.text = itemView.resources.getString(R.string.queue_fermata_title, modeLabel)
++            tune.setOnClickListener { onTune() }
++            refresh.setOnClickListener { onRefresh() }
++            Painter.paint(itemView, pal)
++        }
++    }
++
+     class Holder(view: View) : RecyclerView.ViewHolder(view) {
+         val row: View = view.findViewById(R.id.queue_row)
+         private val art: ImageView = view.findViewById&lt;ImageView&gt;(R.id.queue_art).apply { clipToOutline = true }
+@@ -1022,6 +1085,19 @@ class ImportReviewAdapter(
+         holder.mark.setOnClickListener { holder.bindingAdapterPosition.takeIf { it >= 0 }?.let(onMark) }
+     }
+ 
++    class FermataFooterHolder(view: View) : RecyclerView.ViewHolder(view) {
++        private val title: TextView = view.findViewById(R.id.queue_fermata_title)
++        private val tune: View = view.findViewById(R.id.queue_fermata_tune)
++        private val refresh: View = view.findViewById(R.id.queue_fermata_refresh)
++
++        fun bind(modeLabel: String, pal: Pal, onTune: () -> Unit, onRefresh: () -> Unit) {
++            title.text = itemView.resources.getString(R.string.queue_fermata_title, modeLabel)
++            tune.setOnClickListener { onTune() }
++            refresh.setOnClickListener { onRefresh() }
++            Painter.paint(itemView, pal)
++        }
++    }
++
+     class Holder(view: View) : RecyclerView.ViewHolder(view) {
+         val card: View = view.findViewById&lt;View&gt;(R.id.track_card).apply { clipToOutline = true }
+         val mark: ImageView = view.findViewById(R.id.import_mark)
+diff --git a/app/src/main/res/layout/item_queue_fermata_footer.xml b/app/src/main/res/layout/item_queue_fermata_footer.xml
+new file mode 100644
+index 0000000..9762243
+--- /dev/null
++++ b/app/src/main/res/layout/item_queue_fermata_footer.xml
+@@ -0,0 +1,98 @@
++&lt;?xml version=&quot;1.0&quot; encoding=&quot;utf-8&quot;?&gt;
++<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:paddingStart="30dp"
++    android:paddingTop="8dp"
++    android:paddingEnd="26dp"
++    android:paddingBottom="12dp">
++
++    <LinearLayout
++        android:id="@+id/queue_fermata_card"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:background="@drawable/shape_card"
++        android:orientation="vertical"
++        android:padding="16dp"
++        android:tag="fill:soft">
++
++        <LinearLayout
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:gravity="center_vertical"
++            android:orientation="horizontal">
++
++            <ImageView
++                android:id="@+id/queue_fermata_icon"
++                android:layout_width="16dp"
++                android:layout_height="16dp"
++                android:importantForAccessibility="no"
++                android:src="@drawable/ic_drift"
++                android:tag="tint:fg" />
++
++            <TextView
++                android:id="@+id/queue_fermata_title"
++                style="@style/MinimText.Semi"
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_marginStart="8dp"
++                android:layout_weight="1"
++                android:ellipsize="end"
++                android:singleLine="true"
++                android:tag="text:fg"
++                android:textSize="14sp" />
++        </LinearLayout>
++
++        <TextView
++            android:id="@+id/queue_fermata_sub"
++            style="@style/MinimText"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="6dp"
++            android:alpha="0.72"
++            android:lineSpacingMultiplier="1.15"
++            android:tag="text:fg"
++            android:text="@string/queue_fermata_sub"
++            android:textSize="12sp" />
++
++        <LinearLayout
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="12dp"
++            android:orientation="horizontal">
++
++            <TextView
++                android:id="@+id/queue_fermata_tune"
++                style="@style/MinimText.Semi"
++                android:layout_width="wrap_content"
++                android:layout_height="30dp"
++                android:background="@drawable/shape_pill_outline"
++                android:clickable="true"
++                android:focusable="true"
++                android:gravity="center"
++                android:includeFontPadding="false"
++                android:paddingStart="14dp"
++                android:paddingEnd="14dp"
++                android:tag="fill:fg text:fg"
++                android:text="@string/queue_fermata_tune"
++                android:textSize="12sp" />
++
++            <TextView
++                android:id="@+id/queue_fermata_refresh"
++                style="@style/MinimText.Semi"
++                android:layout_width="wrap_content"
++                android:layout_height="30dp"
++                android:layout_marginStart="8dp"
++                android:background="@drawable/shape_pill"
++                android:clickable="true"
++                android:focusable="true"
++                android:gravity="center"
++                android:includeFontPadding="false"
++                android:paddingStart="14dp"
++                android:paddingEnd="14dp"
++                android:tag="fill:fg text:bg"
++                android:text="@string/queue_fermata_refresh"
++                android:textSize="12sp" />
++        </LinearLayout>
++    &lt;/LinearLayout&gt;
++&lt;/FrameLayout&gt;
+diff --git a/app/src/main/res/layout/view_artist.xml b/app/src/main/res/layout/view_artist.xml
+index 73bac94..8535c20 100644
+--- a/app/src/main/res/layout/view_artist.xml
++++ b/app/src/main/res/layout/view_artist.xml
+@@ -92,33 +92,40 @@
+ 
+                     <!-- 5.7.0 u48: like the artist. A round heart in the Shuffle pill's colours, like
+                          Now Playing's heart; hidden on Channel pages and until the artist is found. -->
+-                    <ImageView
+-                        android:id="@+id/artist_like"
+-                        android:layout_width="30dp"
+-                        android:layout_height="30dp"
++                    <LinearLayout
++                        android:layout_width="wrap_content"
++                        android:layout_height="wrap_content"
++                        android:layout_gravity="center_vertical"
+                         android:layout_marginStart="12dp"
+-                        android:layout_marginBottom="2dp"
+-                        android:background="@drawable/shape_circle"
+-                        android:foreground="?attr/selectableItemBackgroundBorderless"
+-                        android:padding="8dp"
+-                        android:src="@drawable/ic_heart_outline"
+-                        android:visibility="gone" />
++                        android:gravity="center_vertical"
++                        android:orientation="horizontal">
+ 
+-                    <TextView
+-                        android:id="@+id/artist_shuffle"
+-                        style="@style/MinimText.Semi"
+-                        android:layout_width="wrap_content"
+-                        android:layout_height="30dp"
+-                        android:layout_marginStart="8dp"
+-                        android:layout_marginBottom="2dp"
+-                        android:background="@drawable/shape_pill"
+-                        android:contentDescription="@string/artist_shuffle_desc"
+-                        android:gravity="center"
+-                        android:paddingStart="14dp"
+-                        android:paddingEnd="14dp"
+-                        android:text="@string/artist_shuffle"
+-                        android:textSize="12sp"
+-                        android:visibility="gone" />
++                        <ImageView
++                            android:id="@+id/artist_like"
++                            android:layout_width="32dp"
++                            android:layout_height="32dp"
++                            android:background="@drawable/shape_circle"
++                            android:foreground="?attr/selectableItemBackgroundBorderless"
++                            android:padding="8dp"
++                            android:src="@drawable/ic_heart_outline"
++                            android:visibility="gone" />
++
++                        <TextView
++                            android:id="@+id/artist_shuffle"
++                            style="@style/MinimText.Semi"
++                            android:layout_width="wrap_content"
++                            android:layout_height="32dp"
++                            android:layout_marginStart="8dp"
++                            android:background="@drawable/shape_pill"
++                            android:contentDescription="@string/artist_shuffle_desc"
++                            android:gravity="center"
++                            android:includeFontPadding="false"
++                            android:paddingStart="14dp"
++                            android:paddingEnd="14dp"
++                            android:text="@string/artist_shuffle"
++                            android:textSize="12sp"
++                            android:visibility="gone" />
++                    </LinearLayout>
+                 </LinearLayout>
+             </com.minim.music.ui.SquareFrameLayout>
+ 
+diff --git a/app/src/main/res/layout/view_fullscreen_lyrics.xml b/app/src/main/res/layout/view_fullscreen_lyrics.xml
+index dec3a0b..12cdc58 100644
+--- a/app/src/main/res/layout/view_fullscreen_lyrics.xml
++++ b/app/src/main/res/layout/view_fullscreen_lyrics.xml
+@@ -172,43 +172,54 @@
+         android:importantForAccessibility="no"
+         android:src="@drawable/ic_pause" />
+ 
+-    &lt;!-- 5.6.0: AI translation. The button sits top right (FullscreenLyrics sets its top margin
+-         below the status bar and shows it only for lyrics that aren't English); the note shows
+-         in the top middle when Gemini couldn't translate. -->
+-    <ImageView
+-        android:id="@+id/fs_translate"
+-        android:layout_width="44dp"
+-        android:layout_height="44dp"
++    &lt;!-- Segmented hairline capsule top right for Share + Translate --&gt;
++    <LinearLayout
++        android:id="@+id/fs_action_capsule"
++        android:layout_width="wrap_content"
++        android:layout_height="40dp"
+         android:layout_gravity="top|end"
+         android:layout_marginTop="6dp"
+         android:layout_marginEnd="14dp"
+         android:alpha="0"
+-        android:background="?android:attr/selectableItemBackgroundBorderless"
+-        android:clickable="true"
+-        android:contentDescription="@string/fs_translate_show"
+-        android:focusable="true"
+-        android:padding="10dp"
+-        android:scaleType="fitCenter"
+-        android:src="@drawable/ic_translate"
+-        android:visibility="gone" />
++        android:gravity="center_vertical"
++        android:orientation="horizontal"
++        android:padding="3dp"
++        android:visibility="gone">
+ 
+-    &lt;!-- 6.6.0: share lyrics as a card; sits just left of translate (or in its place when it&#39;s hidden) --&gt;
+-    <ImageView
+-        android:id="@+id/fs_share"
+-        android:layout_width="44dp"
+-        android:layout_height="44dp"
+-        android:layout_gravity="top|end"
+-        android:layout_marginTop="6dp"
+-        android:layout_marginEnd="14dp"
+-        android:alpha="0"
+-        android:background="?android:attr/selectableItemBackgroundBorderless"
+-        android:clickable="true"
+-        android:contentDescription="@string/fs_share_lyrics"
+-        android:focusable="true"
+-        android:padding="11dp"
+-        android:scaleType="fitCenter"
+-        android:src="@drawable/ic_share"
+-        android:visibility="gone" />
++        <ImageView
++            android:id="@+id/fs_share"
++            android:layout_width="36dp"
++            android:layout_height="34dp"
++            android:background="?android:attr/selectableItemBackgroundBorderless"
++            android:clickable="true"
++            android:contentDescription="@string/fs_share_lyrics"
++            android:focusable="true"
++            android:padding="8dp"
++            android:scaleType="fitCenter"
++            android:src="@drawable/ic_share"
++            android:visibility="gone" />
++
++        <View
++            android:id="@+id/fs_action_divider"
++            android:layout_width="1dp"
++            android:layout_height="16dp"
++            android:layout_marginStart="2dp"
++            android:layout_marginEnd="2dp"
++            android:visibility="gone" />
++
++        <ImageView
++            android:id="@+id/fs_translate"
++            android:layout_width="36dp"
++            android:layout_height="34dp"
++            android:background="?android:attr/selectableItemBackgroundBorderless"
++            android:clickable="true"
++            android:contentDescription="@string/fs_translate_show"
++            android:focusable="true"
++            android:padding="7dp"
++            android:scaleType="fitCenter"
++            android:src="@drawable/ic_translate"
++            android:visibility="gone" />
++    &lt;/LinearLayout&gt;
+     &lt;TextView
+         android:id=&quot;@+id/fs_translate_note&quot;
+         android:layout_width=&quot;wrap_content&quot;
+diff --git a/app/src/main/res/layout/view_gemini_chat.xml b/app/src/main/res/layout/view_gemini_chat.xml
+index 15a5e42..be11bd0 100644
+--- a/app/src/main/res/layout/view_gemini_chat.xml
++++ b/app/src/main/res/layout/view_gemini_chat.xml
+@@ -1,8 +1,8 @@
+ &lt;?xml version=&quot;1.0&quot; encoding=&quot;utf-8&quot;?&gt;
+ &lt;!--
+-  v5.2.0: the Gemini chat. A sheet that grows out of the pill you tapped, about 70% of the
+-  screen tall with the music still showing behind it; drag the top up for full screen.
+-  Every colour comes from the palette tags, so it follows the playing song&#39;s cover.
++  Refreshed Gemini chat sheet: editorial welcome + 2x2 prompt cards, Now Playing mini-card
++  when opened from a track, and a unified pill composer bar. Palette tags paint everything
++  from the playing song&#39;s cover.
+ --&gt;
+ <com.minim.music.ui.GeminiRootLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:id="@+id/gemini_root"
+@@ -37,7 +37,7 @@
+             android:orientation="vertical"
+             android:paddingStart="20dp"
+             android:paddingEnd="20dp"
+-            android:paddingBottom="6dp">
++            android:paddingBottom="8dp">
+ 
+             <View
+                 android:id="@+id/gemini_handle"
+@@ -71,19 +71,30 @@
+                     android:layout_marginStart="8dp"
+                     android:text="@string/gemini_title"
+                     android:tag="text:fg"
+-                    android:textSize="17sp" />
++                    android:textSize="18sp" />
+ 
+                 <TextView
+                     android:id="@+id/gemini_model_label"
+                     style="@style/MinimText"
+-                    android:layout_width="0dp"
+-                    android:layout_height="wrap_content"
++                    android:layout_width="wrap_content"
++                    android:layout_height="20dp"
+                     android:layout_marginStart="8dp"
+-                    android:layout_weight="1"
++                    android:alpha="0.78"
++                    android:background="@drawable/shape_pill"
+                     android:ellipsize="end"
++                    android:gravity="center"
++                    android:includeFontPadding="false"
++                    android:maxWidth="140dp"
++                    android:paddingStart="8dp"
++                    android:paddingEnd="8dp"
+                     android:singleLine="true"
+-                    android:tag="text:muted"
+-                    android:textSize="11sp" />
++                    android:tag="fill:soft text:muted"
++                    android:textSize="10sp" />
++
++                <Space
++                    android:layout_width="0dp"
++                    android:layout_height="1dp"
++                    android:layout_weight="1" />
+ 
+                 <TextView
+                     android:id="@+id/gemini_new"
+@@ -92,6 +103,7 @@
+                     android:layout_height="28dp"
+                     android:background="@drawable/shape_pill_outline"
+                     android:gravity="center"
++                    android:includeFontPadding="false"
+                     android:paddingStart="12dp"
+                     android:paddingEnd="12dp"
+                     android:tag="fill:fg text:fg"
+@@ -100,39 +112,67 @@
+                     android:visibility="gone" />
+             &lt;/LinearLayout&gt;
+ 
+-            <!-- Opened from Now Playing: the song the chat is about. X makes it a general chat. -->
++            <!-- Opened from Now Playing: mini song card. X makes it a general chat. -->
+             <LinearLayout
+                 android:id="@+id/gemini_context"
+-                android:layout_width="wrap_content"
+-                android:layout_height="30dp"
+-                android:layout_marginTop="6dp"
+-                android:background="@drawable/shape_pill"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="8dp"
++                android:background="@drawable/shape_card"
+                 android:gravity="center_vertical"
+                 android:orientation="horizontal"
+-                android:paddingStart="12dp"
+-                android:paddingEnd="4dp"
++                android:paddingStart="8dp"
++                android:paddingTop="8dp"
++                android:paddingEnd="6dp"
++                android:paddingBottom="8dp"
+                 android:tag="fill:soft"
+                 android:visibility="gone">
+ 
+-                <TextView
+-                    android:id="@+id/gemini_context_text"
+-                    style="@style/MinimText.Semi"
+-                    android:layout_width="wrap_content"
++                <ImageView
++                    android:id="@+id/gemini_context_art"
++                    android:layout_width="34dp"
++                    android:layout_height="34dp"
++                    android:background="@drawable/shape_art_small"
++                    android:importantForAccessibility="no"
++                    android:scaleType="centerCrop"
++                    android:tag="fill:fg" />
++
++                <LinearLayout
++                    android:layout_width="0dp"
+                     android:layout_height="wrap_content"
+-                    android:ellipsize="end"
+-                    android:maxWidth="240dp"
+-                    android:singleLine="true"
+-                    android:tag="text:fg"
+-                    android:textSize="12sp" />
++                    android:layout_marginStart="10dp"
++                    android:layout_weight="1"
++                    android:orientation="vertical">
++
++                    <TextView
++                        style="@style/MinimText"
++                        android:layout_width="wrap_content"
++                        android:layout_height="wrap_content"
++                        android:alpha="0.65"
++                        android:includeFontPadding="false"
++                        android:tag="text:fg"
++                        android:text="@string/gemini_context_kicker"
++                        android:textSize="10sp" />
++
++                    <TextView
++                        android:id="@+id/gemini_context_text"
++                        style="@style/MinimText.Semi"
++                        android:layout_width="match_parent"
++                        android:layout_height="wrap_content"
++                        android:layout_marginTop="1dp"
++                        android:ellipsize="end"
++                        android:singleLine="true"
++                        android:tag="text:fg"
++                        android:textSize="13sp" />
++                </LinearLayout>
+ 
+                 <ImageView
+                     android:id="@+id/gemini_context_close"
+-                    android:layout_width="26dp"
+-                    android:layout_height="26dp"
+-                    android:layout_marginStart="2dp"
++                    android:layout_width="30dp"
++                    android:layout_height="30dp"
+                     android:background="?attr/selectableItemBackgroundBorderless"
+                     android:contentDescription="@string/gemini_context_remove"
+-                    android:padding="6dp"
++                    android:padding="7dp"
+                     android:src="@drawable/ic_close"
+                     android:tag="tint:fg" />
+             </LinearLayout>
+@@ -158,131 +198,281 @@
+                 android:paddingEnd="20dp" />
+         </androidx.core.widget.NestedScrollView>
+ 
+-        <!-- Starter chips: fade away after your first message -->
+-        <HorizontalScrollView
++        <!-- 2x2 prompt cards: fade away after your first message -->
++        <LinearLayout
+             android:id="@+id/gemini_starters"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:overScrollMode="never"
+-            android:scrollbars="none">
++            android:orientation="vertical"
++            android:paddingStart="16dp"
++            android:paddingEnd="16dp"
++            android:paddingBottom="10dp">
+ 
+             <LinearLayout
+-                android:layout_width="wrap_content"
++                android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:orientation="horizontal"
+-                android:paddingStart="16dp"
+-                android:paddingEnd="16dp"
+-                android:paddingBottom="8dp">
++                android:baselineAligned="false"
++                android:orientation="horizontal">
+ 
+-                <TextView
++                <LinearLayout
+                     android:id="@+id/gemini_starter_roast"
+-                    style="@style/MinimText"
+-                    android:layout_width="wrap_content"
+-                    android:layout_height="32dp"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
+                     android:layout_marginEnd="8dp"
+-                    android:background="@drawable/shape_pill_outline"
+-                    android:gravity="center"
+-                    android:paddingStart="14dp"
+-                    android:paddingEnd="14dp"
+-                    android:tag="fill:fg text:fg"
+-                    android:text="@string/gemini_starter_roast"
+-                    android:textSize="13sp" />
++                    android:layout_weight="1"
++                    android:background="@drawable/shape_card"
++                    android:clickable="true"
++                    android:focusable="true"
++                    android:foreground="?attr/selectableItemBackground"
++                    android:orientation="vertical"
++                    android:padding="12dp"
++                    android:tag="fill:soft">
+ 
+-                <TextView
++                    <ImageView
++                        android:layout_width="16dp"
++                        android:layout_height="16dp"
++                        android:importantForAccessibility="no"
++                        android:src="@drawable/ic_sparkle"
++                        android:tag="tint:fg" />
++
++                    <TextView
++                        style="@style/MinimText.Semi"
++                        android:layout_width="match_parent"
++                        android:layout_height="wrap_content"
++                        android:layout_marginTop="6dp"
++                        android:singleLine="true"
++                        android:tag="text:fg"
++                        android:text="@string/gemini_starter_roast"
++                        android:textSize="13sp" />
++
++                    <TextView
++                        style="@style/MinimText"
++                        android:layout_width="match_parent"
++                        android:layout_height="wrap_content"
++                        android:layout_marginTop="2dp"
++                        android:alpha="0.65"
++                        android:ellipsize="end"
++                        android:singleLine="true"
++                        android:tag="text:fg"
++                        android:text="@string/gemini_starter_roast_sub"
++                        android:textSize="11sp" />
++                </LinearLayout>
++
++                <LinearLayout
+                     android:id="@+id/gemini_starter_playlist"
+-                    style="@style/MinimText"
+-                    android:layout_width="wrap_content"
+-                    android:layout_height="32dp"
+-                    android:layout_marginEnd="8dp"
+-                    android:background="@drawable/shape_pill_outline"
+-                    android:gravity="center"
+-                    android:paddingStart="14dp"
+-                    android:paddingEnd="14dp"
+-                    android:tag="fill:fg text:fg"
+-                    android:text="@string/gemini_starter_playlist"
+-                    android:textSize="13sp" />
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:background="@drawable/shape_card"
++                    android:clickable="true"
++                    android:focusable="true"
++                    android:foreground="?attr/selectableItemBackground"
++                    android:orientation="vertical"
++                    android:padding="12dp"
++                    android:tag="fill:soft">
+ 
+-                <TextView
++                    <ImageView
++                        android:layout_width="16dp"
++                        android:layout_height="16dp"
++                        android:importantForAccessibility="no"
++                        android:src="@drawable/ic_playlist_add"
++                        android:tag="tint:fg" />
++
++                    <TextView
++                        style="@style/MinimText.Semi"
++                        android:layout_width="match_parent"
++                        android:layout_height="wrap_content"
++                        android:layout_marginTop="6dp"
++                        android:singleLine="true"
++                        android:tag="text:fg"
++                        android:text="@string/gemini_starter_playlist"
++                        android:textSize="13sp" />
++
++                    <TextView
++                        style="@style/MinimText"
++                        android:layout_width="match_parent"
++                        android:layout_height="wrap_content"
++                        android:layout_marginTop="2dp"
++                        android:alpha="0.65"
++                        android:ellipsize="end"
++                        android:singleLine="true"
++                        android:tag="text:fg"
++                        android:text="@string/gemini_starter_playlist_sub"
++                        android:textSize="11sp" />
++                </LinearLayout>
++            </LinearLayout>
++
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="8dp"
++                android:baselineAligned="false"
++                android:orientation="horizontal">
++
++                <LinearLayout
+                     android:id="@+id/gemini_starter_translate"
+-                    style="@style/MinimText"
+-                    android:layout_width="wrap_content"
+-                    android:layout_height="32dp"
+-                    android:background="@drawable/shape_pill_outline"
+-                    android:gravity="center"
+-                    android:paddingStart="14dp"
+-                    android:paddingEnd="14dp"
+-                    android:tag="fill:fg text:fg"
+-                    android:text="@string/gemini_starter_translate"
+-                    android:textSize="13sp" />
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_marginEnd="8dp"
++                    android:layout_weight="1"
++                    android:background="@drawable/shape_card"
++                    android:clickable="true"
++                    android:focusable="true"
++                    android:foreground="?attr/selectableItemBackground"
++                    android:orientation="vertical"
++                    android:padding="12dp"
++                    android:tag="fill:soft">
++
++                    <ImageView
++                        android:layout_width="16dp"
++                        android:layout_height="16dp"
++                        android:importantForAccessibility="no"
++                        android:src="@drawable/ic_translate"
++                        android:tag="tint:fg" />
++
++                    <TextView
++                        style="@style/MinimText.Semi"
++                        android:layout_width="match_parent"
++                        android:layout_height="wrap_content"
++                        android:layout_marginTop="6dp"
++                        android:singleLine="true"
++                        android:tag="text:fg"
++                        android:text="@string/gemini_starter_translate"
++                        android:textSize="13sp" />
++
++                    <TextView
++                        style="@style/MinimText"
++                        android:layout_width="match_parent"
++                        android:layout_height="wrap_content"
++                        android:layout_marginTop="2dp"
++                        android:alpha="0.65"
++                        android:ellipsize="end"
++                        android:singleLine="true"
++                        android:tag="text:fg"
++                        android:text="@string/gemini_starter_translate_sub"
++                        android:textSize="11sp" />
++                </LinearLayout>
++
++                <LinearLayout
++                    android:id="@+id/gemini_starter_vibe"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:background="@drawable/shape_card"
++                    android:clickable="true"
++                    android:focusable="true"
++                    android:foreground="?attr/selectableItemBackground"
++                    android:orientation="vertical"
++                    android:padding="12dp"
++                    android:tag="fill:soft">
++
++                    <ImageView
++                        android:layout_width="16dp"
++                        android:layout_height="16dp"
++                        android:importantForAccessibility="no"
++                        android:src="@drawable/ic_drift"
++                        android:tag="tint:fg" />
++
++                    <TextView
++                        style="@style/MinimText.Semi"
++                        android:layout_width="match_parent"
++                        android:layout_height="wrap_content"
++                        android:layout_marginTop="6dp"
++                        android:singleLine="true"
++                        android:tag="text:fg"
++                        android:text="@string/gemini_starter_vibe"
++                        android:textSize="13sp" />
++
++                    <TextView
++                        style="@style/MinimText"
++                        android:layout_width="match_parent"
++                        android:layout_height="wrap_content"
++                        android:layout_marginTop="2dp"
++                        android:alpha="0.65"
++                        android:ellipsize="end"
++                        android:singleLine="true"
++                        android:tag="text:fg"
++                        android:text="@string/gemini_starter_vibe_sub"
++                        android:textSize="11sp" />
++                </LinearLayout>
+             </LinearLayout>
+-        </HorizontalScrollView>
++        </LinearLayout>
+ 
+-        <!-- Input: a pill text field; the send button fills in when there's text -->
+-        <LinearLayout
++        <!-- Unified pill composer: text field + embedded send button -->
++        <FrameLayout
+             android:id="@+id/gemini_input_row"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:gravity="bottom"
+-            android:orientation="horizontal"
+             android:paddingStart="16dp"
+             android:paddingEnd="16dp"
+             android:paddingBottom="12dp">
+ 
+-            <EditText
+-                android:id="@+id/gemini_input"
+-                style="@style/MinimText"
+-                android:layout_width="0dp"
++            <LinearLayout
++                android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_weight="1"
+                 android:background="@drawable/shape_pill_outline"
+-                android:hint="@string/gemini_hint"
+-                android:imeOptions="actionSend"
+-                android:importantForAutofill="no"
+-                android:inputType="textCapSentences|textMultiLine"
+-                android:maxLength="2000"
+-                android:maxLines="4"
+-                android:minHeight="44dp"
++                android:gravity="center_vertical"
++                android:orientation="horizontal"
+                 android:paddingStart="18dp"
+-                android:paddingTop="11dp"
+-                android:paddingEnd="16dp"
+-                android:paddingBottom="11dp"
+-                android:tag="fill:fg text:fg"
+-                android:textCursorDrawable="@null"
+-                android:textSize="14sp" />
+-
+-            <FrameLayout
+-                android:id="@+id/gemini_send"
+-                android:layout_width="44dp"
+-                android:layout_height="44dp"
+-                android:layout_marginStart="8dp"
+-                android:contentDescription="@string/gemini_send">
+-
+-                <View
+-                    android:id="@+id/gemini_send_outline"
+-                    android:layout_width="match_parent"
+-                    android:layout_height="match_parent"
+-                    android:background="@drawable/shape_pill_outline"
+-                    android:tag="fill:fg" />
++                android:paddingTop="4dp"
++                android:paddingEnd="5dp"
++                android:paddingBottom="4dp"
++                android:tag="fill:fg">
+ 
+-                <View
+-                    android:id="@+id/gemini_send_fill"
+-                    android:layout_width="match_parent"
+-                    android:layout_height="match_parent"
+-                    android:alpha="0"
+-                    android:background="@drawable/shape_circle"
+-                    android:scaleX="0.4"
+-                    android:scaleY="0.4"
+-                    android:tag="fill:fg" />
++                <EditText
++                    android:id="@+id/gemini_input"
++                    style="@style/MinimText"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:background="@null"
++                    android:hint="@string/gemini_hint"
++                    android:imeOptions="actionSend"
++                    android:importantForAutofill="no"
++                    android:inputType="textCapSentences|textMultiLine"
++                    android:maxLength="2000"
++                    android:maxLines="4"
++                    android:minHeight="38dp"
++                    android:paddingTop="8dp"
++                    android:paddingEnd="10dp"
++                    android:paddingBottom="8dp"
++                    android:tag="text:fg"
++                    android:textCursorDrawable="@null"
++                    android:textSize="14sp" />
+ 
+-                <ImageView
+-                    android:id="@+id/gemini_send_icon"
+-                    android:layout_width="20dp"
+-                    android:layout_height="20dp"
+-                    android:layout_gravity="center"
+-                    android:importantForAccessibility="no"
+-                    android:src="@drawable/ic_arrow_up"
+-                    android:tag="tint:fg" />
+-            </FrameLayout>
+-        </LinearLayout>
++                <FrameLayout
++                    android:id="@+id/gemini_send"
++                    android:layout_width="38dp"
++                    android:layout_height="38dp"
++                    android:contentDescription="@string/gemini_send">
++
++                    <View
++                        android:id="@+id/gemini_send_outline"
++                        android:layout_width="match_parent"
++                        android:layout_height="match_parent"
++                        android:background="@drawable/shape_pill_outline"
++                        android:tag="fill:fg" />
++
++                    <View
++                        android:id="@+id/gemini_send_fill"
++                        android:layout_width="match_parent"
++                        android:layout_height="match_parent"
++                        android:alpha="0"
++                        android:background="@drawable/shape_circle"
++                        android:scaleX="0.4"
++                        android:scaleY="0.4"
++                        android:tag="fill:fg" />
++
++                    <ImageView
++                        android:id="@+id/gemini_send_icon"
++                        android:layout_width="18dp"
++                        android:layout_height="18dp"
++                        android:layout_gravity="center"
++                        android:importantForAccessibility="no"
++                        android:src="@drawable/ic_arrow_up"
++                        android:tag="tint:fg" />
++                </FrameLayout>
++            </LinearLayout>
++        </FrameLayout>
+     &lt;/LinearLayout&gt;
+ </com.minim.music.ui.GeminiRootLayout>
+diff --git a/app/src/main/res/layout/view_queue.xml b/app/src/main/res/layout/view_queue.xml
+index ae77d19..ef6c733 100644
+--- a/app/src/main/res/layout/view_queue.xml
++++ b/app/src/main/res/layout/view_queue.xml
+@@ -28,6 +28,53 @@
+             android:text="@string/up_next"
+             android:textSize="22sp" />
+ 
++        <LinearLayout
++            android:id="@+id/queue_drift"
++            android:layout_width="wrap_content"
++            android:layout_height="30dp"
++            android:layout_marginEnd="8dp"
++            android:background="@drawable/shape_pill_outline"
++            android:clickable="true"
++            android:contentDescription="@string/drift_open_desc"
++            android:focusable="true"
++            android:foreground="?attr/selectableItemBackgroundBorderless"
++            android:gravity="center_vertical"
++            android:orientation="horizontal"
++            android:paddingStart="11dp"
++            android:paddingEnd="13dp"
++            android:tag="fill:fg">
++
++            <View
++                android:id="@+id/queue_drift_dot"
++                android:layout_width="6dp"
++                android:layout_height="6dp"
++                android:layout_marginEnd="6dp"
++                android:background="@drawable/shape_circle"
++                android:importantForAccessibility="no"
++                android:tag="fill:bg"
++                android:visibility="gone" />
++
++            <ImageView
++                android:id="@+id/queue_drift_icon"
++                android:layout_width="14dp"
++                android:layout_height="14dp"
++                android:importantForAccessibility="no"
++                android:src="@drawable/ic_drift"
++                android:tag="tint:fg" />
++
++            <TextView
++                android:id="@+id/queue_drift_text"
++                style="@style/MinimText.Semi"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:layout_marginStart="5dp"
++                android:includeFontPadding="false"
++                android:singleLine="true"
++                android:tag="text:fg"
++                android:text="@string/drift_pill"
++                android:textSize="12sp" />
++        </LinearLayout>
++
+         <ImageView
+             android:id="@+id/queue_close"
+             android:layout_width="40dp"
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 3b7d714..b2da0a6 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -414,7 +414,15 @@
+     &lt;string name=&quot;gemini_starter_roast_msg&quot;&gt;Roast my music taste&lt;/string&gt;
+     &lt;string name=&quot;gemini_starter_playlist_msg&quot;&gt;Make me a playlist from what I\'ve been playing&lt;/string&gt;
+     &lt;string name=&quot;gemini_starter_translate_msg&quot;&gt;Translate the lyrics of this song&lt;/string&gt;
++    &lt;string name=&quot;gemini_empty_title&quot;&gt;What are we listening to?&lt;/string&gt;
+     &lt;string name=&quot;gemini_empty&quot;&gt;Ask for a vibe, a playlist, lyrics in English, or a song you only half remember.&lt;/string&gt;
++    &lt;string name=&quot;gemini_context_kicker&quot;&gt;About this track&lt;/string&gt;
++    &lt;string name=&quot;gemini_starter_roast_sub&quot;&gt;Playful take on your taste&lt;/string&gt;
++    &lt;string name=&quot;gemini_starter_playlist_sub&quot;&gt;Built from recent plays&lt;/string&gt;
++    &lt;string name=&quot;gemini_starter_translate_sub&quot;&gt;Line-by-line in English&lt;/string&gt;
++    &lt;string name=&quot;gemini_starter_vibe&quot;&gt;Set a vibe&lt;/string&gt;
++    &lt;string name=&quot;gemini_starter_vibe_sub&quot;&gt;Match your mood right now&lt;/string&gt;
++    &lt;string name=&quot;gemini_starter_vibe_msg&quot;&gt;Suggest songs for a late-night chill vibe based on what I like&lt;/string&gt;
+     &lt;string name=&quot;gemini_liked&quot;&gt;♥ Liked %1$s&lt;/string&gt;
+     &lt;string name=&quot;gemini_like_undone&quot;&gt;Like undone&lt;/string&gt;
+     &lt;string name=&quot;gemini_undo&quot;&gt;Undo&lt;/string&gt;
+@@ -887,6 +895,10 @@
+     &lt;string name=&quot;recap_guess_reveal&quot;&gt;It was this one.&lt;/string&gt;
+     &lt;!-- 7.1.0: Drift (endless personal radio) and Smart Shuffle --&gt;
+     &lt;string name=&quot;drift_pill&quot;&gt;Drift&lt;/string&gt;
++    &lt;string name=&quot;queue_fermata_title&quot;&gt;Minim Fermata · %s&lt;/string&gt;
++    &lt;string name=&quot;queue_fermata_sub&quot;&gt;On-device engine · Queues the next few tracks as you listen so your queue stays fresh.&lt;/string&gt;
++    &lt;string name=&quot;queue_fermata_tune&quot;&gt;Tune vibe&lt;/string&gt;
++    &lt;string name=&quot;queue_fermata_refresh&quot;&gt;Refresh picks&lt;/string&gt;
+     &lt;string name=&quot;drift_drifting&quot;&gt;Drifting&lt;/string&gt;
+     &lt;string name=&quot;drift_open_desc&quot;&gt;Start Drift, an endless radio from your taste&lt;/string&gt;
+     &lt;string name=&quot;drift_drifting_desc&quot;&gt;Drifting. Tap to choose Comfort, Balanced or Explore&lt;/string&gt;
+diff --git a/app/src/test/java/com/minim/music/ui/V560TranslateWiringTest.kt b/app/src/test/java/com/minim/music/ui/V560TranslateWiringTest.kt
+index 92a9e7b..97cfcc5 100644
+--- a/app/src/test/java/com/minim/music/ui/V560TranslateWiringTest.kt
++++ b/app/src/test/java/com/minim/music/ui/V560TranslateWiringTest.kt
+@@ -16,8 +16,9 @@ class V560TranslateWiringTest {
+     @Test
+     fun button_sits_top_right_and_note_says_retry() {
+         val xml = src("res/layout/view_fullscreen_lyrics.xml")
++        val capsule = xml.substringAfter("@+id/fs_action_capsule\"").substringBefore(">")
++        assertTrue(capsule.contains("top|end"))
+         val btn = xml.substringAfter("@+id/fs_translate\"").substringBefore("/>")
+-        assertTrue(btn.contains("top|end"))
+         assertTrue(btn.contains("visibility=\"gone\""))
+         val strings = src("res/values/strings.xml")
+         assertTrue(strings.contains("Couldn\\'t translate, tap to retry"))
+@@ -29,7 +30,7 @@ class V560TranslateWiringTest {
+         for (must in listOf(
+             "LyricLanguage.plan(", "showButton", "host.tapHaptic(translateBtn)", "host.savedTranslation(data)",
+             "host.translateLyrics(data)", "adapter.setLoading(", "adapter.setReady(", "showTranslateNote()",
+-            "overlay.moreExcluded = listOf(translateBtn, translateNote, captionPill, ai.panel, ai.redo, shareBtn, selectBar, selectHint)", "resetTranslation()",
++            "overlay.moreExcluded = listOf(actionCapsule, translateBtn, translateNote, captionPill, ai.panel, ai.redo, shareBtn, selectBar, selectHint)", "resetTranslation()",
+         )) assertTrue(must, fs.contains(must))
+         val main = src("java/com/minim/music/ui/MainActivity.kt")
+         assertTrue(main.contains("app.lyricsTranslator.translate("))

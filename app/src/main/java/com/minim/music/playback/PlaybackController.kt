@@ -702,6 +702,8 @@ class PlaybackController(
     }
 
     /** Drift stops choosing (another song or list was played, or the queue was cleared). */
+    fun refreshDriftQueue() = driftSafe { driftFill(replace = true) }
+
     fun stopDrift() {
         if (!_driftActive.value && driftStartJob?.isActive != true) return
         driftSession++
