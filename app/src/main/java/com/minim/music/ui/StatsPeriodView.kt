@@ -87,6 +87,7 @@ class StatsPeriodView(
         private set
     private val pills = LinkedHashMap<StatsPeriods.Period, TextView>()
 
+    val year2026Teaser = YearReprise2026TeaserView(ctx)
     private val teaserBox = FrameLayout(ctx)
     private val teaserBlur = ImageView(ctx)
     private val teaserSharp = ImageView(ctx)
@@ -122,6 +123,7 @@ class StatsPeriodView(
     init {
         host.removeAllViews()
         host.addView(pillRow(), lp(top = 14f))
+        host.addView(year2026Teaser, lp(top = 14f))
         buildTeaser()
         host.addView(teaserBox, lp(top = 14f))
         weeklyLine.visibility = View.GONE

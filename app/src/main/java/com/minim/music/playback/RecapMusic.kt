@@ -83,13 +83,49 @@ class RecapMusic(context: Context) {
         })
     }
 
+    private var currentTrackId: String? = null
+    private var pendingSwitch: Runnable? = null
+
     fun play(track: Track) {
         if (released) return
+        pendingSwitch?.let { main.removeCallbacks(it) }
+        pendingSwitch = null
+        currentTrackId = track.id
         started = false
         player.setMediaItem(track.toMediaItem())
         player.prepare()
         player.play()
     }
+
+    /** Fades out the current song into a brief silence, then starts [track] from ~35% in. */
+    fun switchTo(track: Track, fadeOutMs: Long = 500L, silenceMs: Long = 450L) {
+        if (released || currentTrackId == track.id) return
+        pendingSwitch?.let { main.removeCallbacks(it) }
+        val r = Runnable {
+            pendingSwitch = null
+            if (!released) play(track)
+        }
+        pendingSwitch = r
+        val outMs = if (player.isPlaying && level > 0.01f) fadeOutMs else 0L
+        fadeTo(0f, outMs) {
+            if (released) return@fadeTo
+            player.pause()
+            if (silenceMs > 0L) main.postDelayed(r, silenceMs) else r.run()
+        }
+    }
+
+    /** Fades cleanly into silence (used on the #1 Song Teaser before the reveal drops). */
+    fun fadeToSilence(fadeOutMs: Long = 550L) {
+        if (released) return
+        pendingSwitch?.let { main.removeCallbacks(it) }
+        pendingSwitch = null
+        val outMs = if (player.isPlaying && level > 0.01f) fadeOutMs else 0L
+        fadeTo(0f, outMs) {
+            if (!released) player.pause()
+        }
+    }
+
+
 
     fun setMuted(m: Boolean) {
         muted = m
@@ -112,6 +148,8 @@ class RecapMusic(context: Context) {
     fun release() {
         if (released) return
         released = true
+        pendingSwitch?.let { main.removeCallbacks(it) }
+        pendingSwitch = null
         fade?.let { main.removeCallbacks(it) }
         fade = null
         try { player.release() } catch (_: Exception) {}
@@ -150,7 +188,7 @@ class RecapMusic(context: Context) {
          */
         fun startAt(durationMs: Long): Long {
             if (durationMs < 60_000L) return 0L
-            return (durationMs * 0.3).toLong().coerceAtMost(durationMs - 45_000L).coerceAtLeast(0L)
+            return (durationMs * 0.35).toLong().coerceAtMost(durationMs - 45_000L).coerceAtLeast(0L)
         }
     }
 }
