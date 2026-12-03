@@ -202,6 +202,7 @@ class StatsPeriodView(
         drawHeat()
         teaserRing.setColors(p.fg)
         styleTeaserFrame()
+        year2026Teaser.applyPalette(p)
         styleRepriseLink()
     }
 

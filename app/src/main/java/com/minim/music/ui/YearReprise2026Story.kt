@@ -1,15 +1,19 @@
 package com.minim.music.ui
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -17,10 +21,14 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -31,28 +39,31 @@ import com.minim.music.data.stats.TimeFormat
 import com.minim.music.data.stats.YearReprise2026Data
 import com.minim.music.data.stats.YearReprise2026Slides
 import com.minim.music.data.stats.YearReprise2026Slides.SlideKind
-import com.minim.music.ui.YearReprise2026Card.CardSize
-import com.minim.music.util.ArtworkPipeline
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Full-screen 26-slide "Your 2026 Reprised" story player in Liquid Prism style.
- * - 4 Acts, 26-segment bar with act gaps, "01 / 26" counter, zero dead slides
- * - Alternating layout variants + staggered entrances + Ken Burns art + #1 shimmer
- * - Album-art Palette-driven calm Liquid Prism + per-act sweep & reveal burst transitions
- * - Immersive system-bar hiding + 9:16 / 1:1 / 4:5 share card export
+ * Preloaded bitmaps and palettes gathered during the "Gathering your year…" loading screen
+ * so all 26 slides animate smoothly with zero image pop-in or main-thread lag.
+ */
+class YearReprise2026Prep(
+    val primaryPal: Pal,
+    val firstSongPal: Pal,
+    val artistPal: Pal,
+    val covers: Map<String, Bitmap>,
+    val artistPhoto: Bitmap?
+)
+
+/**
+ * Full-screen 26-slide "Your 2026 Reprised" story player built in Minim's native Reprise style
+ * (solid cover-extracted Pal + RecapInk looks, centered Poppins editorial layouts, consistent
+ * entrance/exit animation patterns, Top 10 Songs with cover art revealed 1/sec from #10 to #1,
+ * and 9:16 Minim-branded share cards).
  */
 @SuppressLint("ViewConstructor")
 class YearReprise2026Story(
     context: Context,
     private val data: YearReprise2026Data,
-    private val artwork: ArtworkPipeline,
-    private val artistPhotoUrl: String?,
+    private val prep: YearReprise2026Prep,
     soundOn: Boolean?,
     private val tick: (View) -> Unit,
     private val onBars: (lightBars: Boolean) -> Unit,
@@ -60,40 +71,52 @@ class YearReprise2026Story(
     private val onSave: (Bitmap) -> Unit,
     private val onSaveMixtape: () -> Unit,
     private val onSound: (Boolean) -> Unit,
+    private val onHoldPause: (Boolean) -> Unit = {},
     private val onDuck: (Boolean) -> Unit = {},
     private val onSlideChanged: (SlideKind) -> Unit = {},
     private val onClosed: () -> Unit
 ) : FrameLayout(context) {
 
-    private enum class LayoutVariant { CENTERED_HERO, LEFT_ART, ART_DOMINANT, RANKED_LIST }
+    private class Look(val bg: Int, fgRaw: Int, mutedRaw: Int) {
+        val fg: Int = RecapInk.text(bg, fgRaw)
+        val tone: Int = RecapInk.tone(bg, fg)
+        val muted: Int = RecapInk.readableOn(listOf(bg, tone), mutedRaw, fg)
+        val soft: Int get() = ColorUtils.blendARGB(bg, fg, 0.10f)
+    }
 
     private val density = resources.displayMetrics.density
     private fun dp(v: Float): Int = (v * density).toInt()
 
-    private val bold = LiquidPrismEmblem.font(context, R.font.poppins_bold, Typeface.DEFAULT_BOLD)
-    private val semi = LiquidPrismEmblem.font(context, R.font.poppins_semibold, Typeface.DEFAULT_BOLD)
-    private val regular = LiquidPrismEmblem.font(context, R.font.poppins_regular, Typeface.DEFAULT)
+    private val bold = font(R.font.poppins_bold, Typeface.DEFAULT_BOLD)
+    private val semi = font(R.font.poppins_semibold, Typeface.DEFAULT_BOLD)
+    private val regular = font(R.font.poppins_regular, Typeface.DEFAULT)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val slides = YearReprise2026Slides.plan(data)
+    private val looks: List<Look> = slides.mapIndexed { i, kind ->
+        val p = when (kind) {
+            SlideKind.FIRST_NOTE -> prep.firstSongPal
+            SlideKind.TOP_ARTIST_TEASER, SlideKind.TOP_ARTIST_REVEAL, SlideKind.TOP_5_ARTISTS -> prep.artistPal
+            else -> prep.primaryPal
+        }
+        when (i % 3) {
+            0 -> Look(p.bg, p.fg, p.muted)
+            1 -> Look(ColorUtils.blendARGB(p.bg, p.fg, 0.12f) or 0xFF000000.toInt(), p.fg, p.muted)
+            else -> Look(p.fg, p.bg, ColorUtils.blendARGB(p.fg, p.bg, 0.6f))
+        }
+    }
+
     private var index = 0
     private var progress = 0f
     private var slideAnim: ValueAnimator? = null
-    private var kenBurnsAnim: ValueAnimator? = null
+    private val activeAnims = ArrayList<ValueAnimator>()
     private var muted = soundOn == false
     private var paused = false
-    private var selectedCardSize = CardSize.STORY_9_16
+    private var closing = false
 
-    private val prism = LiquidPrismView(context)
     private val barRow = LinearLayout(context)
+    private val barTracks = ArrayList<View>()
     private val barFills = ArrayList<View>()
-    private val cornerMark = object : View(context) {
-        override fun onDraw(canvas: Canvas) {
-            LiquidPrismEmblem.drawCompactMark(canvas, 0f, height * 0.72f, density * 0.72f, bold, regular)
-        }
-    }
-    private val counterView = TextView(context)
-    private val actView = TextView(context)
+    private val headerLabel = TextView(context)
     private val stage = FrameLayout(context)
     private val soundBtn = ImageView(context)
     private val closeBtn = ImageView(context)
@@ -109,31 +132,22 @@ class YearReprise2026Story(
     init {
         isClickable = true
         isFocusable = true
-        addView(prism, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        // 26-segment progress bar with slightly larger gap between acts
+        // 26-segment progress bar matching RecapStory, with a slightly bigger gap between acts
         barRow.orientation = LinearLayout.HORIZONTAL
         barRow.gravity = Gravity.CENTER_VERTICAL
         for (i in slides.indices) {
-            val track = FrameLayout(context).apply {
-                background = GradientDrawable().apply {
-                    cornerRadius = 999f
-                    setColor(0x33FFFFFF)
-                }
-            }
+            val track = FrameLayout(context)
             val fill = View(context).apply {
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(0xFF8B5CF6.toInt(), 0xFF22D3EE.toInt(), 0xFFFF5E7E.toInt())
-                ).apply { cornerRadius = 999f }
                 pivotX = 0f
                 scaleX = 0f
             }
             track.addView(fill, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            barTracks.add(track)
             barFills.add(fill)
             val actBreak = i > 0 && slides[i].act != slides[i - 1].act
-            barRow.addView(track, LinearLayout.LayoutParams(0, dp(3f), 1f).apply {
+            barRow.addView(track, LinearLayout.LayoutParams(0, dp(2.8f), 1f).apply {
                 if (i > 0) marginStart = dp(if (actBreak) 6f else 2f)
             })
         }
@@ -143,36 +157,18 @@ class YearReprise2026Story(
             marginEnd = dp(16f)
         })
 
-        addView(cornerMark, LayoutParams(dp(140f), dp(26f)).apply {
-            gravity = Gravity.TOP or Gravity.START
-            marginStart = dp(18f)
-        })
-
-        actView.apply {
+        headerLabel.apply {
+            text = "2026"
             typeface = semi
-            textSize = 10f
-            letterSpacing = 0.16f
-            setTextColor(0x99FFFFFF.toInt())
+            textSize = 12f
+            gravity = Gravity.CENTER
         }
-        addView(actView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.TOP or Gravity.START
-            marginStart = dp(18f)
-        })
-
-        counterView.apply {
-            typeface = semi
-            textSize = 11f
-            fontFeatureSettings = "tnum"
-            setTextColor(0xAAFFFFFF.toInt())
-        }
-        addView(counterView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
-            marginEnd = dp(22f)
+        addView(headerLabel, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         })
 
         closeBtn.apply {
             setImageResource(R.drawable.ic_close)
-            setColorFilter(0xFFFFFFFF.toInt())
             setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
             setOnClickListener { close() }
         }
@@ -184,7 +180,6 @@ class YearReprise2026Story(
         if (soundOn != null) {
             soundBtn.apply {
                 setImageResource(if (muted) R.drawable.ic_sound_off else R.drawable.ic_sound_on)
-                setColorFilter(0xFFFFFFFF.toInt())
                 setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
                 setOnClickListener {
                     muted = !muted
@@ -194,7 +189,7 @@ class YearReprise2026Story(
             }
             addView(soundBtn, LayoutParams(dp(40f), dp(40f)).apply {
                 gravity = Gravity.TOP or Gravity.END
-                marginEnd = dp(58f)
+                marginEnd = dp(56f)
             })
         }
 
@@ -203,34 +198,51 @@ class YearReprise2026Story(
             topInset = sys.top
             bottomInset = sys.bottom
             (barRow.layoutParams as LayoutParams).topMargin = topInset + dp(12f)
-            (cornerMark.layoutParams as LayoutParams).topMargin = topInset + dp(28f)
-            (actView.layoutParams as LayoutParams).topMargin = topInset + dp(56f)
-            (closeBtn.layoutParams as LayoutParams).topMargin = topInset + dp(26f)
-            (soundBtn.layoutParams as? LayoutParams)?.topMargin = topInset + dp(26f)
-            (counterView.layoutParams as LayoutParams).bottomMargin = bottomInset + dp(16f)
+            (headerLabel.layoutParams as LayoutParams).topMargin = topInset + dp(30f)
+            (closeBtn.layoutParams as LayoutParams).topMargin = topInset + dp(22f)
+            (soundBtn.layoutParams as? LayoutParams)?.topMargin = topInset + dp(22f)
             barRow.requestLayout()
             insets
         }
 
         setImmersive(true)
-        onBars(false)
-        showSlide(0, transition = false)
+        showSlide(0, forward = true, animateTransition = false)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        ViewCompat.requestApplyInsets(this)
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            translationY = dp(48f).toFloat()
+            alpha = 0f
+            animate().translationY(0f).alpha(1f).setDuration(260L).setInterpolator(DecelerateInterpolator()).start()
+        }
     }
 
     override fun onDetachedFromWindow() {
-        slideAnim?.cancel()
-        kenBurnsAnim?.cancel()
-        prism.stopMotion()
-        scope.cancel()
+        cancelAnims()
         super.onDetachedFromWindow()
     }
 
     fun close() {
-        slideAnim?.cancel()
-        kenBurnsAnim?.cancel()
-        prism.stopMotion()
+        if (closing) return
+        closing = true
+        cancelAnims()
         setImmersive(false)
         onClosed()
+    }
+
+    private fun cancelAnims() {
+        slideAnim?.cancel()
+        slideAnim = null
+        activeAnims.forEach { it.cancel() }
+        activeAnims.clear()
+    }
+
+    private fun trackAnim(a: ValueAnimator): ValueAnimator {
+        activeAnims.add(a)
+        a.start()
+        return a
     }
 
     private fun setImmersive(hide: Boolean) {
@@ -245,68 +257,79 @@ class YearReprise2026Story(
         }
     }
 
-    private fun fallbackMoodFor(k: SlideKind): LiquidPrismView.Mood = when (k.act) {
-        YearReprise2026Slides.Act.THE_START -> LiquidPrismView.Mood.AWAKENING
-        YearReprise2026Slides.Act.SHAPE_OF_YEAR -> LiquidPrismView.Mood.FLOW
-        YearReprise2026Slides.Act.THE_COUNTDOWN -> LiquidPrismView.Mood.HEAT
-        YearReprise2026Slides.Act.WHO_YOU_ARE -> LiquidPrismView.Mood.FINALE
+    private fun paintChrome(look: Look) {
+        setBackgroundColor(look.bg)
+        headerLabel.setTextColor(look.muted)
+        closeBtn.setColorFilter(look.muted)
+        soundBtn.setColorFilter(look.muted)
+        val trackCol = ColorUtils.setAlphaComponent(look.fg, 58)
+        for (i in barTracks.indices) {
+            barTracks[i].background = GradientDrawable().apply { cornerRadius = 999f; setColor(trackCol) }
+            barFills[i].background = GradientDrawable().apply { cornerRadius = 999f; setColor(look.fg) }
+        }
+        onBars(ColorUtils.calculateLuminance(look.bg) > 0.5)
     }
 
-    private fun variantFor(idx: Int, kind: SlideKind): LayoutVariant = when (kind) {
-        SlideKind.TOP_5_SONGS, SlideKind.TOP_5_ARTISTS, SlideKind.SONGS_5_4, SlideKind.SONGS_3_2 -> LayoutVariant.RANKED_LIST
-        SlideKind.TOP_SONG_REVEAL, SlideKind.TOP_ARTIST_REVEAL, SlideKind.FIRST_NOTE -> LayoutVariant.ART_DOMINANT
-        else -> if (idx % 2 == 0) LayoutVariant.CENTERED_HERO else LayoutVariant.LEFT_ART
-    }
-
-    private fun showSlide(idx: Int, transition: Boolean = true) {
+    private fun showSlide(idx: Int, forward: Boolean, animateTransition: Boolean = true) {
+        if (closing) return
         if (idx < 0) return
         if (idx >= slides.size) {
             close()
             return
         }
+        cancelAnims()
         index = idx
         val kind = slides[idx]
+        val look = looks[idx]
+        paintChrome(look)
         onSlideChanged(kind)
-        counterView.text = String.format("%02d / %02d", idx + 1, slides.size)
-        actView.text = kind.act.title.uppercase()
+        if (kind.isReveal) revealHaptic()
 
         for (i in barFills.indices) {
             barFills[i].scaleX = if (i < idx) 1f else 0f
         }
 
-        // Calm background palette from slide art (fallback to Mood)
-        val artUrl = when (kind) {
-            SlideKind.FIRST_NOTE -> data.firstSong?.thumbnailUrl
-            SlideKind.TOP_ARTIST_REVEAL, SlideKind.TOP_5_ARTISTS -> artistPhotoUrl ?: data.topSongs.firstOrNull()?.thumbnailUrl
-            else -> data.topSongs.firstOrNull()?.thumbnailUrl
-        }
-        val fallbackMood = fallbackMoodFor(kind)
-        prism.setMood(fallbackMood, intensityScale = 0.45f)
-        if (!artUrl.isNullOrBlank()) {
-            scope.launch {
-                val bmp = runCatching { artwork.loadBitmap(artUrl, 160) }.getOrNull()
-                if (index == idx && bmp != null) {
-                    prism.setColors(LiquidPrismPalette.fromBitmap(bmp, fallbackMood), intensityScale = 0.48f)
-                }
+        val animate = animateTransition && ValueAnimator.areAnimatorsEnabled()
+        val shift = if (forward) dp(18f).toFloat() else -dp(18f).toFloat()
+
+        // Smooth exit animation for outgoing slide
+        if (stage.childCount > 0) {
+            val prev = stage.getChildAt(0)
+            if (animate) {
+                prev.animate()
+                    .alpha(0f)
+                    .translationX(-shift)
+                    .setDuration(220L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction { stage.removeView(prev) }
+                    .start()
+            } else {
+                stage.removeAllViews()
             }
         }
 
-        kenBurnsAnim?.cancel()
-        if (transition && kind.isReveal) {
-            stage.removeAllViews()
-            onDuck(true)
-            prism.triggerRevealBurst {
-                if (index != idx) return@triggerRevealBurst
-                onDuck(false)
-                revealHaptic()
-                renderSlideContent(kind, idx)
-                startProgress(kind.durationMs)
-            }
-        } else {
-            if (transition) prism.triggerSweep(kind.act.ordinal)
-            renderSlideContent(kind, idx)
-            startProgress(kind.durationMs)
+        val nextView = buildSlideView(kind, look)
+        stage.addView(nextView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        if (animate) {
+            nextView.alpha = 0f
+            nextView.translationX = shift
+            nextView.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(320L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
         }
+
+        // Duck briefly on reveal slides for emphasis
+        if (kind.isReveal) {
+            onDuck(true)
+            postDelayed({ if (!closing && index == idx) onDuck(false) }, 450L)
+        } else {
+            onDuck(false)
+        }
+
+        startProgress(kind)
     }
 
     private fun revealHaptic() {
@@ -318,70 +341,49 @@ class YearReprise2026Story(
         performHapticFeedback(code)
     }
 
-    private fun renderSlideContent(kind: SlideKind, idx: Int) {
-        stage.removeAllViews()
-        val slideView = buildSlideView(kind, idx, variantFor(idx, kind))
-        stage.addView(slideView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-    }
-
-    private fun startProgress(durationMs: Long) {
-        slideAnim?.cancel()
-        progress = 0f
+    private fun startProgress(kind: SlideKind) {
+        val stayAtEnd = kind == SlideKind.SUMMARY_POSTER
         slideAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = durationMs
+            duration = kind.durationMs
+            interpolator = LinearInterpolator()
             addUpdateListener {
                 progress = it.animatedValue as Float
                 barFills.getOrNull(index)?.scaleX = progress
             }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
+            addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
-                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (!cancelled && !paused) showSlide(index + 1)
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!cancelled && !paused && !stayAtEnd) showSlide(index + 1, forward = true)
                 }
             })
             start()
         }
     }
 
-    private fun buildSlideView(kind: SlideKind, idx: Int, variant: LayoutVariant): View {
-        val centered = variant == LayoutVariant.CENTERED_HERO
+    private fun buildSlideView(kind: SlideKind, look: Look): View {
+        val animate = ValueAnimator.areAnimatorsEnabled()
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = if (centered) Gravity.CENTER else Gravity.CENTER_VERTICAL
-            setPadding(dp(26f), topInset + dp(86f), dp(26f), bottomInset + dp(44f))
-        }
-
-        val animate = ValueAnimator.areAnimatorsEnabled()
-
-        fun stagger(v: View, step: Int, slideUp: Boolean = false) {
-            if (!animate) return
-            v.alpha = 0f
-            if (slideUp) v.translationY = dp(18f).toFloat()
-            v.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setStartDelay(step * 150L)
-                .setDuration(320L)
-                .setInterpolator(DecelerateInterpolator(1.8f))
-                .start()
+            gravity = Gravity.CENTER
+            setPadding(dp(26f), topInset + dp(68f), dp(26f), bottomInset + dp(34f))
         }
 
         fun kicker(label: String) = TextView(context).apply {
-            text = label
+            text = label.uppercase()
             typeface = semi
             textSize = 11f
             letterSpacing = 0.16f
-            gravity = if (centered) Gravity.CENTER_HORIZONTAL else Gravity.START
-            setTextColor(0xB8FFFFFF.toInt())
+            gravity = Gravity.CENTER
+            setTextColor(look.muted)
         }
 
         fun headline(text: String, size: Float = 28f) = TextView(context).apply {
             this.text = text
             typeface = bold
             textSize = size
-            gravity = if (centered) Gravity.CENTER_HORIZONTAL else Gravity.START
-            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            setTextColor(look.fg)
             setLineSpacing(0f, 1.08f)
         }
 
@@ -389,456 +391,458 @@ class YearReprise2026Story(
             this.text = text
             typeface = regular
             textSize = 15f
-            gravity = if (centered) Gravity.CENTER_HORIZONTAL else Gravity.START
-            setTextColor(0xCCFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            setTextColor(look.muted)
             setLineSpacing(0f, 1.22f)
         }
 
-        fun bigNumber(target: Int, suffix: String = ""): TextView {
+        fun highlightPill(text: String) = TextView(context).apply {
+            this.text = text
+            typeface = semi
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(look.fg)
+            background = GradientDrawable().apply { cornerRadius = 999f; setColor(look.tone) }
+            setPadding(dp(14f), dp(6f), dp(14f), dp(6f))
+        }
+
+        // Pattern A: word-by-word fade (matching RecapStory + RecapMotion.wordAlpha)
+        fun fadeWords(tv: TextView, fullText: String, color: Int, delayMs: Long = 140L, durationMs: Long = 760L) {
+            if (!animate || fullText.isBlank()) {
+                tv.text = fullText
+                return
+            }
+            val starts = RecapMotion.wordStarts(fullText)
+            tv.text = ""
+            trackAnim(ValueAnimator.ofFloat(0f, 1f).apply {
+                startDelay = delayMs
+                duration = durationMs
+                interpolator = LinearInterpolator()
+                addUpdateListener { a ->
+                    val f = a.animatedValue as Float
+                    val sp = SpannableString(fullText)
+                    for (i in starts.indices) {
+                        val s = starts[i]
+                        val e = if (i + 1 < starts.size) starts[i + 1] else fullText.length
+                        val alpha = (RecapMotion.wordAlpha(f, i, starts.size) * 255).toInt().coerceIn(0, 255)
+                        sp.setSpan(ForegroundColorSpan(ColorUtils.setAlphaComponent(color, alpha)), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    tv.text = sp
+                }
+            })
+        }
+
+        // Pattern B: count-up number
+        fun countUpNumber(target: Int, suffix: String = "", size: Float = 56f): TextView {
             val tv = TextView(context).apply {
                 typeface = bold
-                textSize = 58f
-                gravity = if (centered) Gravity.CENTER_HORIZONTAL else Gravity.START
-                setTextColor(0xFFFFFFFF.toInt())
+                textSize = size
+                gravity = Gravity.CENTER
+                setTextColor(look.fg)
                 fontFeatureSettings = "tnum"
             }
             if (target > 0 && animate) {
-                ValueAnimator.ofInt(0, target).apply {
-                    startDelay = 150L
-                    duration = 850L
+                trackAnim(ValueAnimator.ofInt(0, target).apply {
+                    startDelay = 160L
+                    duration = 900L
                     interpolator = DecelerateInterpolator(2f)
                     addUpdateListener { tv.text = "${it.animatedValue}$suffix" }
-                    start()
-                }
+                })
             } else {
                 tv.text = "$target$suffix"
             }
             return tv
         }
 
-        fun kenBurnsArt(img: ImageView) {
+        fun staggerIn(v: View, delayMs: Long, slideUp: Boolean = true) {
             if (!animate) return
-            kenBurnsAnim?.cancel()
-            kenBurnsAnim = ValueAnimator.ofFloat(1f, 1.08f).apply {
-                duration = 7_500L
-                interpolator = LinearInterpolator()
-                addUpdateListener {
-                    val s = it.animatedValue as Float
-                    img.scaleX = s
-                    img.scaleY = s
-                    img.translationX = (s - 1f) * dp(45f)
-                }
-                start()
-            }
+            v.alpha = 0f
+            if (slideUp) v.translationY = dp(16f).toFloat()
+            v.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(delayMs)
+                .setDuration(320L)
+                .setInterpolator(DecelerateInterpolator(1.8f))
+                .start()
         }
 
-        fun glassCard(content: LinearLayout.() -> Unit): LinearLayout = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
+        // Pattern D: cover showcase pop-in
+        fun coverPop(img: ImageView, delayMs: Long = 120L) {
+            if (!animate) return
+            img.alpha = 0f
+            img.scaleX = 0.90f
+            img.scaleY = 0.90f
+            img.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setStartDelay(delayMs)
+                .setDuration(420L)
+                .setInterpolator(OvershootInterpolator(1.3f))
+                .start()
+        }
+
+        fun coverImage(bmp: Bitmap?, sizeDp: Float, circle: Boolean = false): ImageView = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
-                cornerRadius = dp(22f).toFloat()
-                setColor(0x440B0A14)
-                setStroke(dp(1f).coerceAtLeast(1), 0x44FFFFFF)
+                if (circle) shape = GradientDrawable.OVAL else cornerRadius = dp(18f).toFloat()
+                setColor(look.tone)
             }
-            setPadding(dp(18f), dp(18f), dp(18f), dp(18f))
-            content()
+            clipToOutline = true
+            if (bmp != null) setImageBitmap(bmp)
+            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply { gravity = Gravity.CENTER_HORIZONTAL }
         }
 
-        fun addSpace(dpVal: Float) {
+        fun space(dpVal: Float) {
             root.addView(View(context), LinearLayout.LayoutParams(1, dp(dpVal)))
         }
 
-        var topLabel: View? = null
-        var heroView: View? = null
-        var bottomQuip: View? = null
-
         when (kind) {
             SlideKind.EMBLEM_INTRO -> {
-                var beam = if (animate) 0f else 1f
-                val emblem = object : View(context) {
-                    override fun onDraw(canvas: Canvas) {
-                        LiquidPrismEmblem.drawHero(canvas, width / 2f, height / 2f, density * 1.15f, bold, regular, beamProgress = beam)
-                    }
-                }
-                if (animate) {
-                    ValueAnimator.ofFloat(0f, 1f).apply {
-                        duration = 1_750L
-                        interpolator = DecelerateInterpolator(1.3f)
-                        addUpdateListener {
-                            beam = it.animatedValue as Float
-                            emblem.invalidate()
-                        }
-                        start()
-                    }
-                }
-                root.addView(emblem, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(220f)))
-                heroView = emblem
-                bottomQuip = quip("Worked out on your phone. Let's see what you actually did.")
-                root.addView(bottomQuip)
+                val k = kicker("YOUR 2026 REPRISED")
+                val h = headline("2026", 68f)
+                val q = quip("")
+                root.addView(k); space(8f); root.addView(h); space(12f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(h, 140L)
+                fadeWords(q, "According to your headphones. ${data.activeDaysCount} active days.", look.muted, 320L)
             }
 
             SlideKind.FIRST_NOTE -> {
-                topLabel = kicker("FIRST NOTE OF 2026")
-                root.addView(topLabel)
-                addSpace(10f)
+                val k = kicker("THE FIRST NOTE OF 2026")
+                root.addView(k); space(14f)
                 val first = data.firstSong
                 if (first != null) {
-                    heroView = glassCard {
-                        val img = ImageView(context).apply {
-                            scaleType = ImageView.ScaleType.CENTER_CROP
-                            background = GradientDrawable().apply { cornerRadius = dp(14f).toFloat(); setColor(0x22FFFFFF) }
-                            clipToOutline = true
-                        }
-                        addView(img, LinearLayout.LayoutParams(dp(168f), dp(168f)))
-                        scope.launch {
-                            runCatching { artwork.loadBitmap(first.thumbnailUrl, 360) }.getOrNull()?.let {
-                                img.setImageBitmap(it)
-                                kenBurnsArt(img)
-                            }
-                        }
-                        addView(View(context), LinearLayout.LayoutParams(1, dp(14f)))
-                        addView(headline(first.title, 22f))
-                        addView(quip(first.artist))
-                    }
-                    root.addView(heroView)
-                    addSpace(12f)
-                    bottomQuip = quip("Way back when you swore you'd listen to new music this year.")
+                    val img = coverImage(prep.covers[first.trackId], 196f)
+                    root.addView(img); coverPop(img)
+                    space(16f)
+                    val h = headline(first.title, 24f)
+                    val a = quip(first.artist)
+                    val q = quip("Way back when you swore you'd listen to new music this year.")
+                    root.addView(h); space(4f); root.addView(a); space(10f); root.addView(q)
+                    staggerIn(h, 240L); staggerIn(a, 320L); staggerIn(q, 440L)
                 } else {
-                    heroView = headline("Quiet start.", 36f)
-                    root.addView(heroView)
-                    addSpace(10f)
-                    bottomQuip = quip("No 2026 plays logged yet — fresh slate.")
+                    val h = headline("Quiet start.", 34f)
+                    val q = quip("No 2026 plays logged yet — fresh slate.")
+                    root.addView(h); space(10f); root.addView(q)
+                    staggerIn(h, 160L); staggerIn(q, 280L)
                 }
-                root.addView(bottomQuip)
             }
 
             SlideKind.TOTAL_MINUTES -> {
-                topLabel = kicker("TIME WITH MINIM")
-                root.addView(topLabel)
-                addSpace(10f)
-                heroView = bigNumber(data.totalMinutes.toInt(), "m")
-                root.addView(heroView)
-                addSpace(10f)
-                val line = if (data.totalMinutes > 0) "${TimeFormat.reprise(data.totalMs)} in your ears. Productive? Debatable." else "Zero minutes. Did you even open the app?"
-                bottomQuip = quip(line)
-                root.addView(bottomQuip)
+                val k = kicker("TIME WITH MINIM")
+                val num = countUpNumber(data.totalMinutes.toInt(), " min", 52f)
+                val pill = highlightPill(TimeFormat.reprise(data.totalMs))
+                val q = quip(data.funComparison ?: "Productive? Debatable.")
+                root.addView(k); space(10f); root.addView(num); space(10f); root.addView(pill); space(14f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(pill, 260L); staggerIn(q, 420L)
             }
 
             SlideKind.PLAYS_AND_TRACKS -> {
-                topLabel = kicker("THE NUMBERS")
-                root.addView(topLabel)
-                addSpace(10f)
-                heroView = bigNumber(data.totalPlays)
-                root.addView(heroView)
-                addSpace(8f)
+                val k = kicker("THE NUMBERS")
+                val num = countUpNumber(data.totalPlays, "", 60f)
+                val pill = highlightPill("${data.uniqueSongs} unique songs")
                 val repeatNote = data.repeatOnePeak?.let { (c, _) ->
                     "\nRepeat-one record: ${c.title} (${c.count}x in one day)."
                 }.orEmpty()
-                bottomQuip = quip("plays across ${data.uniqueSongs} unique songs.$repeatNote")
-                root.addView(bottomQuip)
+                val q = quip("total plays across 2026.$repeatNote")
+                root.addView(k); space(10f); root.addView(num); space(10f); root.addView(pill); space(12f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(pill, 260L); staggerIn(q, 400L)
             }
 
             SlideKind.LISTENING_CLOCK -> {
-                topLabel = kicker("PEAK HOUR")
-                root.addView(topLabel)
-                addSpace(10f)
-                heroView = headline(StatsFormat.hour(data.peakHour), 48f)
-                root.addView(heroView)
-                addSpace(10f)
-                val line = if (data.peakHour in 0..4 || data.peakHour >= 23) "3am you has questionable taste. Respect." else RecapSlides.peakLine(data.peakHour)
-                bottomQuip = quip(line)
-                root.addView(bottomQuip)
+                val k = kicker("YOUR 24-HOUR CLOCK")
+                val h = headline(StatsFormat.hour(data.peakHour), 44f)
+                val labels = (0..23).map { if (it % 6 == 0) StatsFormat.hour(it) else "" }
+                val bars = RepriseBars(context, labels, data.hours.toList(), data.peakHour, -1, look.fg, look.muted, semi, regular)
+                val q = quip(if (data.peakHour in 0..4 || data.peakHour >= 23) "3am you has questionable taste. Respect." else RecapSlides.peakLine(data.peakHour))
+                root.addView(k); space(8f); root.addView(h); space(16f)
+                root.addView(bars, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(130f)))
+                space(14f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(h, 140L); staggerIn(q, 440L)
+                if (animate) {
+                    bars.grow = 0f
+                    trackAnim(ValueAnimator.ofFloat(0f, 1f).apply {
+                        startDelay = 220L; duration = 900L; interpolator = DecelerateInterpolator()
+                        addUpdateListener { bars.grow = it.animatedValue as Float }
+                    })
+                }
             }
 
             SlideKind.LOUDEST_DAY -> {
-                topLabel = kicker("LOUDEST DAY")
-                root.addView(topLabel)
-                addSpace(10f)
-                heroView = headline(YearReprise2026Slides.dayLabel(data.loudestDay), 40f)
-                root.addView(heroView)
-                addSpace(10f)
-                val line = if (data.loudestDay != null) "${TimeFormat.reprise(data.loudestDayMs)} on ${YearReprise2026Slides.dayLabel(data.loudestDay)}s. Main character energy." else "Every day was equally chill."
-                bottomQuip = quip(line)
-                root.addView(bottomQuip)
+                val k = kicker("LOUDEST DAY OF THE WEEK")
+                val h = headline(YearReprise2026Slides.dayLabel(data.loudestDay), 38f)
+                val labels = listOf("M", "T", "W", "T", "F", "S", "S")
+                val busyIdx = data.dowTotals.indices.maxByOrNull { data.dowTotals[it] } ?: 0
+                val quietIdx = data.dowTotals.indices.minByOrNull { data.dowTotals[it] } ?: -1
+                val bars = RepriseBars(context, labels, data.dowTotals, busyIdx, quietIdx, look.fg, look.muted, semi, regular)
+                val q = quip("${data.weekendPct}% on weekends · ${data.lateNightPct}% late at night.")
+                root.addView(k); space(8f); root.addView(h); space(16f)
+                root.addView(bars, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(130f)))
+                space(14f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(h, 140L); staggerIn(q, 440L)
+                if (animate) {
+                    bars.grow = 0f
+                    trackAnim(ValueAnimator.ofFloat(0f, 1f).apply {
+                        startDelay = 220L; duration = 850L; interpolator = DecelerateInterpolator()
+                        addUpdateListener { bars.grow = it.animatedValue as Float }
+                    })
+                }
             }
 
             SlideKind.PEAK_MONTH -> {
-                topLabel = kicker("LOUDEST MONTH")
-                root.addView(topLabel)
-                addSpace(10f)
-                heroView = headline(YearReprise2026Slides.monthLabel(data.peakMonth), 42f)
-                root.addView(heroView)
-                addSpace(10f)
-                bottomQuip = quip(if (data.peakMonth != null) "${TimeFormat.reprise(data.peakMonthMs)}. Whatever happened that month, you survived it." else "Waiting for your breakout month.")
-                root.addView(bottomQuip)
+                val k = kicker("LOUDEST MONTH")
+                val h = headline(YearReprise2026Slides.monthLabel(data.peakMonth), 44f)
+                val pill = highlightPill(TimeFormat.reprise(data.peakMonthMs))
+                val q = quip("Whatever happened that month, you survived it with headphones on.")
+                root.addView(k); space(10f); root.addView(h); space(12f); root.addView(pill); space(14f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(h, 150L); staggerIn(pill, 280L); staggerIn(q, 400L)
             }
 
             SlideKind.QUIETEST_MONTH -> {
-                topLabel = kicker("CALMEST CHAPTER")
-                root.addView(topLabel)
-                addSpace(10f)
-                heroView = headline(if (data.quietestMonth != null) YearReprise2026Slides.monthLabel(data.quietestMonth) else "Touch grass", 38f)
-                root.addView(heroView)
-                addSpace(10f)
-                bottomQuip = quip(if (data.quietestMonth != null) "Only ${TimeFormat.reprise(data.quietestMonthMs)}. Must've been busy." else "No quiet months — you never stopped.")
-                root.addView(bottomQuip)
+                val k = kicker("FIRST HALF VS SECOND HALF")
+                val h = headline(if (data.h2Ms >= data.h1Ms) "Stronger finish" else "Started loud", 34f)
+                val bars = RepriseBars(
+                    context,
+                    listOf("Jan–Jun", "Jul–Dec"),
+                    listOf(data.h1Ms, data.h2Ms),
+                    if (data.h2Ms >= data.h1Ms) 1 else 0,
+                    if (data.h2Ms >= data.h1Ms) 0 else 1,
+                    look.fg, look.muted, semi, regular
+                )
+                val q = quip(if (data.quietestMonth != null) "Calmest month: ${YearReprise2026Slides.monthLabel(data.quietestMonth)} (${TimeFormat.reprise(data.quietestMonthMs)})." else "No quiet months — you never stopped.")
+                root.addView(k); space(8f); root.addView(h); space(16f)
+                root.addView(bars, LinearLayout.LayoutParams(dp(220f), dp(126f)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+                space(14f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(h, 140L); staggerIn(q, 420L)
+                if (animate) {
+                    bars.grow = 0f
+                    trackAnim(ValueAnimator.ofFloat(0f, 1f).apply {
+                        startDelay = 200L; duration = 800L; interpolator = DecelerateInterpolator()
+                        addUpdateListener { bars.grow = it.animatedValue as Float }
+                    })
+                }
             }
 
             SlideKind.LONGEST_STREAK -> {
-                topLabel = kicker("STREAK")
-                root.addView(topLabel)
-                addSpace(10f)
+                val k = kicker("LONGEST STREAK")
+                root.addView(k); space(10f)
                 if (data.longestStreakDays > 0) {
-                    heroView = bigNumber(data.longestStreakDays, "d")
-                    root.addView(heroView)
-                    addSpace(10f)
-                    bottomQuip = quip("${data.longestStreakDays} days straight without missing a beat.")
+                    val num = countUpNumber(data.longestStreakDays, " days", 54f)
+                    val q = quip("Straight without missing a single day of Minim.")
+                    root.addView(num); space(12f); root.addView(q)
+                    staggerIn(k, 40L); staggerIn(q, 380L)
                 } else {
-                    heroView = headline("0 days", 46f)
-                    root.addView(heroView)
-                    addSpace(10f)
-                    bottomQuip = quip("No streaks this year. Commitment issues?")
+                    val h = headline("0 days", 52f)
+                    val q = quip("No streaks this year. Commitment issues?")
+                    root.addView(h); space(12f); root.addView(q)
+                    staggerIn(k, 40L); staggerIn(h, 160L); staggerIn(q, 320L)
                 }
-                root.addView(bottomQuip)
             }
 
             SlideKind.FERMATA_DRIFT -> {
-                topLabel = kicker("MINIM FERMATA")
-                root.addView(topLabel)
-                addSpace(10f)
+                val k = kicker("MINIM FERMATA · DRIFT")
+                root.addView(k); space(10f)
                 if (data.fermataPicksCount > 0) {
-                    heroView = bigNumber(data.fermataPicksCount)
-                    root.addView(heroView)
-                    addSpace(10f)
-                    bottomQuip = quip("songs picked by Drift (${data.driftSharePct}% of your plays). Zero skips needed.")
+                    val num = countUpNumber(data.fermataPicksCount, "", 56f)
+                    val pill = highlightPill("${data.driftSharePct}% of your listening")
+                    val hit = data.fermataTopHit?.let { "\nBest Drift find: ${it.title}." }.orEmpty()
+                    val q = quip("songs queued by Fermata.$hit")
+                    root.addView(num); space(10f); root.addView(pill); space(12f); root.addView(q)
+                    staggerIn(k, 40L); staggerIn(pill, 260L); staggerIn(q, 400L)
                 } else {
-                    heroView = headline("Control freak", 36f)
-                    root.addView(heroView)
-                    addSpace(10f)
-                    bottomQuip = quip("0 Drift picks — you trusted nobody with the aux except yourself.")
+                    val h = headline("Aux control: 100%", 34f)
+                    val q = quip("0 Drift picks — you trusted nobody with the queue except yourself.")
+                    root.addView(h); space(12f); root.addView(q)
+                    staggerIn(k, 40L); staggerIn(h, 160L); staggerIn(q, 320L)
                 }
-                root.addView(bottomQuip)
             }
 
             SlideKind.FINISH_RATE -> {
-                topLabel = kicker("PATIENCE")
-                root.addView(topLabel)
-                addSpace(10f)
-                heroView = bigNumber(data.finishRatePct, "%")
-                root.addView(heroView)
-                addSpace(10f)
+                val k = kicker("PATIENCE")
+                val num = countUpNumber(data.finishRatePct, "%", 58f)
                 val skippedNote = data.skippedButKept?.let {
                     "\nSkipped ${it.title} ${it.count}x, came back anyway."
                 }.orEmpty()
-                bottomQuip = quip("finish rate.$skippedNote")
-                root.addView(bottomQuip)
+                val q = quip("of plays stayed past the intro.$skippedNote")
+                root.addView(k); space(10f); root.addView(num); space(12f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(q, 380L)
             }
 
             SlideKind.HEARTS_GIVEN -> {
-                topLabel = kicker("HEARTS GIVEN")
-                root.addView(topLabel)
-                addSpace(10f)
-                heroView = bigNumber(data.likedSongsCount)
-                root.addView(heroView)
-                addSpace(10f)
-                bottomQuip = quip(if (data.likedSongsCount > 0) "songs officially promoted to Liked." else "Playing hard to get with the heart button?")
-                root.addView(bottomQuip)
+                val k = kicker("SAVED TO HEART")
+                val num = countUpNumber(data.likedSongsCount, "", 58f)
+                val q = quip(if (data.likedSongsCount > 0) "songs officially promoted to Liked." else "Playing hard to get with the heart button?")
+                root.addView(k); space(10f); root.addView(num); space(12f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(q, 360L)
             }
 
             SlideKind.LYRICS_MOMENTS -> {
-                topLabel = kicker("SINGING ALONG")
-                root.addView(topLabel)
-                addSpace(10f)
-                heroView = bigNumber(data.lyricsViewsEstimate)
-                root.addView(heroView)
-                addSpace(10f)
-                bottomQuip = quip("lyric sessions. Yes, the shower counts as a stage.")
-                root.addView(bottomQuip)
+                val k = kicker("SINGING ALONG")
+                val num = countUpNumber(data.lyricsViewsEstimate, "+", 56f)
+                val q = quip("lyric sessions. Yes, the shower counts as a stage.")
+                root.addView(k); space(10f); root.addView(num); space(12f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(q, 360L)
             }
 
             SlideKind.LYRIC_STUCK -> {
-                topLabel = kicker("THE LYRIC THAT STUCK")
-                root.addView(topLabel)
-                addSpace(12f)
-                heroView = glassCard {
-                    addView(headline(if (!data.lyricQuote.isNullOrBlank()) "“${data.lyricQuote}”" else "“La la la (you hummed the rest)”", 23f))
-                    data.topSongs.firstOrNull()?.let {
-                        addView(View(context), LinearLayout.LayoutParams(1, dp(10f)))
-                        addView(quip("${it.title} — ${it.artist}"))
-                    }
+                val k = kicker("THE LYRIC THAT STUCK")
+                val box = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply { cornerRadius = dp(22f).toFloat(); setColor(look.tone) }
+                    setPadding(dp(22f), dp(24f), dp(22f), dp(24f))
                 }
-                root.addView(heroView)
-                addSpace(10f)
-                bottomQuip = quip("Rent-free in your head all 2026.")
-                root.addView(bottomQuip)
+                val quoteTv = headline("", 22f)
+                box.addView(quoteTv)
+                data.topSongs.firstOrNull()?.let {
+                    box.addView(View(context), LinearLayout.LayoutParams(1, dp(10f)))
+                    box.addView(quip("${it.title} — ${it.artist}"))
+                }
+                val q = quip("Rent-free in your head all 2026.")
+                root.addView(k); space(14f); root.addView(box); space(12f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(box, 140L); staggerIn(q, 460L)
+                fadeWords(quoteTv, if (!data.lyricQuote.isNullOrBlank()) "“${data.lyricQuote}”" else "“La la la (you hummed the rest)”", look.fg, 240L, 900L)
             }
 
             SlideKind.SONGS_5_4 -> {
-                topLabel = kicker("THE COUNTDOWN BEGINS")
-                root.addView(topLabel)
-                addSpace(12f)
-                val list = data.topSongs.drop(3).take(2)
+                val k = kicker("THE COUNTDOWN BEGINS")
+                root.addView(k); space(14f)
+                val list = data.topSongs.drop(3).take(2).reversed()
                 if (list.isNotEmpty()) {
                     list.forEachIndexed { i, s ->
-                        val row = songRankCard(5 - i, s.title, "${s.artist} · ${s.plays} plays", shimmer = false)
-                        stagger(row, i + 1, slideUp = true)
-                        root.addView(row)
-                        addSpace(10f)
+                        val row = songRankRow(5 - i, s.title, "${s.artist} · ${s.plays} plays", prep.covers[s.trackId], look, false)
+                        staggerIn(row, 180L + i * 240L)
+                        root.addView(row); space(10f)
                     }
                 } else {
-                    heroView = headline("#5 & #4 still blank", 26f)
-                    root.addView(heroView)
+                    root.addView(headline("#5 & #4 still open", 26f))
                 }
-                bottomQuip = quip("Warm-up acts before the real obsession.")
-                root.addView(bottomQuip)
+                val q = quip("Warm-up acts before the real obsession.")
+                root.addView(q); staggerIn(q, 620L)
             }
 
             SlideKind.SONGS_3_2 -> {
-                topLabel = kicker("GETTING CLOSER")
-                root.addView(topLabel)
-                addSpace(12f)
+                val k = kicker("GETTING CLOSER")
+                root.addView(k); space(14f)
                 val list = data.topSongs.drop(1).take(2).reversed()
                 if (list.isNotEmpty()) {
                     list.forEachIndexed { i, s ->
-                        val row = songRankCard(3 - i, s.title, "${s.artist} · ${s.plays} plays", shimmer = false)
-                        stagger(row, i + 1, slideUp = true)
-                        root.addView(row)
-                        addSpace(10f)
+                        val row = songRankRow(3 - i, s.title, "${s.artist} · ${s.plays} plays", prep.covers[s.trackId], look, false)
+                        staggerIn(row, 180L + i * 240L)
+                        root.addView(row); space(10f)
                     }
                 } else {
-                    heroView = headline("Runner-up slots open", 26f)
-                    root.addView(heroView)
+                    root.addView(headline("Runners-up still open", 26f))
                 }
-                bottomQuip = quip("So close to the crown.")
-                root.addView(bottomQuip)
+                val q = quip("So close to the crown.")
+                root.addView(q); staggerIn(q, 620L)
             }
 
             SlideKind.TOP_SONG_TEASER -> {
-                topLabel = kicker("HOLD ON")
-                root.addView(topLabel)
-                addSpace(12f)
-                heroView = headline("One song lived on your repeat button.", 32f)
-                root.addView(heroView)
-                addSpace(12f)
-                bottomQuip = quip("Brace yourself...")
-                root.addView(bottomQuip)
+                val k = kicker("HOLD ON")
+                val h = headline("", 32f)
+                val q = quip("Brace yourself...")
+                root.addView(k); space(14f); root.addView(h); space(12f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(q, 760L)
+                fadeWords(h, "One song lived on your repeat button.", look.fg, 160L, 900L)
             }
 
             SlideKind.TOP_SONG_REVEAL -> {
-                topLabel = kicker("YOUR #1 SONG OF 2026")
-                root.addView(topLabel)
-                addSpace(12f)
+                val k = kicker("YOUR #1 SONG OF 2026")
+                root.addView(k); space(14f)
                 val top = data.topSongs.firstOrNull()
                 if (top != null) {
-                    val img = ImageView(context).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        background = GradientDrawable().apply { cornerRadius = dp(20f).toFloat(); setColor(0x22FFFFFF) }
-                        clipToOutline = true
-                    }
-                    root.addView(img, LinearLayout.LayoutParams(dp(206f), dp(206f)))
-                    scope.launch {
-                        val url = StoryArt.coverCandidates(top.thumbnailUrl, top.trackId, MusicArt::big).firstOrNull()
-                        url?.let { runCatching { artwork.loadBitmap(it, 480) }.getOrNull() }?.let {
-                            img.setImageBitmap(it)
-                            kenBurnsArt(img)
-                        }
-                    }
-                    addSpace(14f)
-                    heroView = headline(top.title, 28f)
-                    root.addView(heroView)
-                    addSpace(6f)
-                    bottomQuip = quip("You played this ${top.plays} times. Are you okay?")
+                    val img = coverImage(prep.covers[top.trackId], 216f)
+                    root.addView(img); coverPop(img)
+                    space(16f)
+                    val h = headline(top.title, 28f)
+                    val a = quip(top.artist)
+                    val pill = highlightPill("${top.plays} plays")
+                    val q = quip("You played this ${top.plays} times. Are you okay?")
+                    root.addView(h); space(4f); root.addView(a); space(10f); root.addView(pill); space(10f); root.addView(q)
+                    staggerIn(h, 240L); staggerIn(a, 320L); staggerIn(pill, 400L); staggerIn(q, 520L)
                 } else {
-                    heroView = headline("No #1 yet", 32f)
-                    root.addView(heroView)
-                    addSpace(8f)
-                    bottomQuip = quip("Press play on something and claim the crown.")
+                    val h = headline("No #1 yet", 32f)
+                    root.addView(h); staggerIn(h, 160L)
                 }
-                root.addView(bottomQuip)
             }
 
             SlideKind.TOP_5_SONGS -> {
-                topLabel = kicker("TOP 5 SONGS · 2026")
-                root.addView(topLabel)
-                addSpace(12f)
-                if (data.topSongs.isNotEmpty()) {
-                    data.topSongs.take(5).forEachIndexed { i, s ->
-                        val row = songRankCard(i + 1, s.title, "${s.artist} · ${s.plays} plays", shimmer = i == 0)
-                        stagger(row, i + 1, slideUp = true)
-                        root.addView(row)
-                        addSpace(8f)
+                // Top 10 Songs with Cover Art, revealed 1 per second starting from #10 down to #1!
+                val k = kicker("YOUR TOP 10 SONGS · 2026")
+                root.addView(k); space(10f)
+                val songs = data.topSongs.take(10)
+                if (songs.isNotEmpty()) {
+                    val scroll = ScrollView(context).apply {
+                        isVerticalScrollBarEnabled = false
+                        overScrollMode = View.OVER_SCROLL_NEVER
                     }
+                    val col = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER_HORIZONTAL
+                    }
+                    val total = songs.size
+                    songs.forEachIndexed { idx, s ->
+                        val rank = idx + 1
+                        val row = songRankRow(rank, s.title, "${s.artist} · ${s.plays} plays", prep.covers[s.trackId], look, rank == 1, compact = true)
+                        // Reveal 1 per second starting from #10 (#total) up to #1
+                        val revealOrder = (total - rank).coerceAtLeast(0)
+                        staggerIn(row, revealOrder * 1_000L)
+                        col.addView(row)
+                        col.addView(View(context), LinearLayout.LayoutParams(1, dp(5f)))
+                    }
+                    scroll.addView(col)
+                    root.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
                 } else {
-                    root.addView(quip("Play a few tracks and your top 5 will land here."))
+                    root.addView(quip("Play a few tracks and your Top 10 will land here."))
                 }
             }
 
             SlideKind.ARTISTS_EXPLORED -> {
-                topLabel = kicker("VOICES EXPLORED")
-                root.addView(topLabel)
-                addSpace(10f)
-                heroView = bigNumber(data.uniqueArtists)
-                root.addView(heroView)
-                addSpace(10f)
+                val k = kicker("VOICES EXPLORED")
+                val num = countUpNumber(data.uniqueArtists, "", 58f)
                 val obs = data.oneWeekObsession?.let { "\nRandom obsession: ${it.title} (${it.plays} plays)." }.orEmpty()
-                bottomQuip = quip("different artists kept you company.$obs")
-                root.addView(bottomQuip)
+                val q = quip("different artists kept you company.$obs")
+                root.addView(k); space(10f); root.addView(num); space(12f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(q, 380L)
             }
 
             SlideKind.TOP_ARTIST_TEASER -> {
-                topLabel = kicker("ONE VOICE STOOD OUT")
-                root.addView(topLabel)
-                addSpace(12f)
-                heroView = headline("Someone basically paid rent in your headphones.", 30f)
-                root.addView(heroView)
-                addSpace(10f)
-                bottomQuip = quip("${data.topArtistStreakDays} different days together.")
-                root.addView(bottomQuip)
+                val k = kicker("ONE VOICE STOOD OUT")
+                val h = headline("", 30f)
+                val q = quip("${data.topArtistStreakDays} different days together.")
+                root.addView(k); space(14f); root.addView(h); space(12f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(q, 760L)
+                fadeWords(h, "Someone basically paid rent in your headphones.", look.fg, 160L, 900L)
             }
 
             SlideKind.TOP_ARTIST_REVEAL -> {
-                topLabel = kicker("YOUR #1 ARTIST OF 2026")
-                root.addView(topLabel)
-                addSpace(12f)
+                val k = kicker("YOUR #1 ARTIST OF 2026")
+                root.addView(k); space(14f)
                 val topA = data.topArtists.firstOrNull()
                 if (topA != null) {
-                    val img = ImageView(context).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x22FFFFFF) }
-                        clipToOutline = true
-                    }
-                    root.addView(img, LinearLayout.LayoutParams(dp(184f), dp(184f)))
-                    artistPhotoUrl?.let { url ->
-                        scope.launch {
-                            runCatching { artwork.loadBitmap(url, 360) }.getOrNull()?.let {
-                                img.setImageBitmap(it)
-                                kenBurnsArt(img)
-                            }
-                        }
-                    }
-                    addSpace(14f)
-                    heroView = headline(topA.name, 32f)
-                    root.addView(heroView)
-                    addSpace(6f)
-                    bottomQuip = quip("${topA.plays} plays across ${data.topArtistStreakDays} days. Loyal.")
+                    val img = coverImage(prep.artistPhoto ?: data.topSongs.firstOrNull()?.let { prep.covers[it.trackId] }, 196f, circle = true)
+                    root.addView(img); coverPop(img)
+                    space(16f)
+                    val h = headline(topA.name, 32f)
+                    val pill = highlightPill("${topA.plays} plays · ${data.topArtistStreakDays} days")
+                    val q = quip("Loyal. Maybe too loyal.")
+                    root.addView(h); space(10f); root.addView(pill); space(10f); root.addView(q)
+                    staggerIn(h, 240L); staggerIn(pill, 360L); staggerIn(q, 480L)
                 } else {
-                    heroView = headline("Mystery Artist", 32f)
-                    root.addView(heroView)
-                    addSpace(8f)
-                    bottomQuip = quip("Play more to crown your #1 artist.")
+                    root.addView(headline("Mystery Artist", 32f))
                 }
-                root.addView(bottomQuip)
             }
 
             SlideKind.TOP_5_ARTISTS -> {
-                topLabel = kicker("TOP 5 ARTISTS · 2026")
-                root.addView(topLabel)
-                addSpace(12f)
+                val k = kicker("YOUR TOP 5 ARTISTS · 2026")
+                root.addView(k); space(14f)
                 if (data.topArtists.isNotEmpty()) {
                     data.topArtists.take(5).forEachIndexed { i, a ->
-                        val row = songRankCard(i + 1, a.name, "${a.plays} plays", shimmer = i == 0)
-                        stagger(row, i + 1, slideUp = true)
-                        root.addView(row)
-                        addSpace(8f)
+                        val row = songRankRow(i + 1, a.name, "${a.plays} plays · ${TimeFormat.reprise(a.ms)}", null, look, i == 0)
+                        staggerIn(row, 160L + i * 160L)
+                        root.addView(row); space(8f)
                     }
                 } else {
                     root.addView(quip("No top artists ranked yet."))
@@ -846,164 +850,78 @@ class YearReprise2026Story(
             }
 
             SlideKind.SONIC_IDENTITY -> {
-                topLabel = kicker("WHO YOU ARE")
-                root.addView(topLabel)
-                addSpace(12f)
-                heroView = glassCard {
-                    addView(headline(data.sonicTitle, 32f))
-                    addView(View(context), LinearLayout.LayoutParams(1, dp(10f)))
-                    addView(quip(data.sonicSubtitle))
-                }
-                root.addView(heroView)
+                val k = kicker("WHO YOU ARE")
+                val pill = highlightPill("2026 PERSONA")
+                val h = headline("", 34f)
+                val q = quip(data.sonicSubtitle)
+                root.addView(k); space(10f); root.addView(pill); space(16f); root.addView(h); space(12f); root.addView(q)
+                staggerIn(k, 40L); staggerIn(pill, 120L); staggerIn(q, 520L)
+                fadeWords(h, data.sonicTitle, look.fg, 220L, 700L)
             }
 
             SlideKind.MIXTAPE_SAVE -> {
-                topLabel = kicker("YOUR 2026 MIXTAPE")
-                root.addView(topLabel)
-                addSpace(10f)
-                heroView = headline("Keep 2026 in one Tape", 28f)
-                root.addView(heroView)
-                addSpace(10f)
-                bottomQuip = quip("Save your top tracks of 2026 straight into Library.")
-                root.addView(bottomQuip)
-                addSpace(18f)
-                val saveBtn = TextView(context).apply {
-                    text = "Save 2026 Mixtape"
-                    typeface = semi
-                    textSize = 14f
-                    setTextColor(0xFF0B0A12.toInt())
-                    gravity = Gravity.CENTER
-                    background = GradientDrawable().apply { cornerRadius = 999f; setColor(0xFFFFFFFF.toInt()) }
-                    setPadding(dp(22f), dp(12f), dp(22f), dp(12f))
-                    setOnClickListener {
-                        tick(this)
-                        onSaveMixtape()
-                        text = "Saved to Tapes ✓"
-                        isEnabled = false
-                    }
+                val k = kicker("YOUR 2026 MIXTAPE")
+                val topImg = coverImage(data.topSongs.firstOrNull()?.let { prep.covers[it.trackId] }, 168f)
+                val h = headline("Keep 2026 in one Tape", 26f)
+                val q = quip("Save your Top ${data.topSongs.size} songs of 2026 straight into Library.")
+                val saveBtn = actionPill("Save 2026 Mixtape", look, filled = true) { tv ->
+                    tick(tv)
+                    onSaveMixtape()
+                    tv.text = "Saved to Tapes ✓"
+                    tv.isEnabled = false
                 }
-                root.addView(saveBtn, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+                root.addView(k); space(14f); root.addView(topImg); space(14f); root.addView(h); space(8f); root.addView(q); space(18f); root.addView(saveBtn)
+                staggerIn(k, 40L); coverPop(topImg, 120L); staggerIn(h, 240L); staggerIn(q, 340L); staggerIn(saveBtn, 440L)
             }
 
             SlideKind.SUMMARY_POSTER -> {
-                topLabel = kicker("26 / 26 · YEAR IN ONE CARD")
-                root.addView(topLabel)
-                addSpace(10f)
-                heroView = glassCard {
-                    addView(headline("${data.totalMinutes} minutes · ${data.uniqueArtists} artists", 22f))
-                    addView(View(context), LinearLayout.LayoutParams(1, dp(8f)))
-                    addView(kicker("TOP TRACK · ${data.topSongs.firstOrNull()?.title ?: "—"}"))
-                    addView(View(context), LinearLayout.LayoutParams(1, dp(4f)))
-                    addView(kicker("TOP ARTIST · ${data.topArtists.firstOrNull()?.name ?: "—"}"))
-                    addView(View(context), LinearLayout.LayoutParams(1, dp(4f)))
-                    addView(kicker("IDENTITY · ${data.sonicTitle.uppercase()}"))
-                }
-                root.addView(heroView)
-                addSpace(12f)
-                bottomQuip = quip("Worked out on your phone. Nobody else has seen this.")
-                root.addView(bottomQuip)
-                addSpace(12f)
-                val mixBtn = TextView(context).apply {
-                    text = "Save 2026 Mixtape"
-                    typeface = semi
-                    textSize = 13f
-                    setTextColor(0xFFFFFFFF.toInt())
+                val k = kicker("YOUR 2026 REPRISED")
+                val box = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    background = GradientDrawable().apply {
-                        cornerRadius = 999f
-                        setColor(0x22FFFFFF)
-                        setStroke(dp(1f).coerceAtLeast(1), 0x66FFFFFF)
-                    }
-                    setPadding(dp(18f), dp(9f), dp(18f), dp(9f))
-                    setOnClickListener {
-                        tick(this)
-                        onSaveMixtape()
-                        text = "Saved ✓"
-                        isEnabled = false
-                    }
+                    background = GradientDrawable().apply { cornerRadius = dp(22f).toFloat(); setColor(look.tone) }
+                    setPadding(dp(20f), dp(20f), dp(20f), dp(20f))
                 }
-                root.addView(mixBtn, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+                box.addView(headline(TimeFormat.reprise(data.totalMs), 30f))
+                box.addView(quip("${data.uniqueSongs} songs · ${data.uniqueArtists} artists"))
+                box.addView(View(context), LinearLayout.LayoutParams(1, dp(10f)))
+                box.addView(kicker("TOP SONG · ${data.topSongs.firstOrNull()?.title ?: "—"}"))
+                box.addView(View(context), LinearLayout.LayoutParams(1, dp(4f)))
+                box.addView(kicker("TOP ARTIST · ${data.topArtists.firstOrNull()?.name ?: "—"}"))
+                box.addView(View(context), LinearLayout.LayoutParams(1, dp(4f)))
+                box.addView(kicker("PERSONA · ${data.sonicTitle}"))
+
+                val q = quip("Worked out on your phone. Nobody else has seen this.")
+                val mixBtn = actionPill("Save 2026 Mixtape", look, filled = false) { tv ->
+                    tick(tv)
+                    onSaveMixtape()
+                    tv.text = "Saved ✓"
+                    tv.isEnabled = false
+                }
+                root.addView(k); space(12f); root.addView(box); space(14f); root.addView(q); space(12f); root.addView(mixBtn)
+                staggerIn(k, 40L); staggerIn(box, 140L); staggerIn(q, 280L); staggerIn(mixBtn, 360L)
             }
         }
 
-        topLabel?.let { stagger(it, 0) }
-        heroView?.let { stagger(it, 1) }
-        bottomQuip?.let { stagger(it, 2, slideUp = true) }
-
         if (kind.shareable) {
-            addSpace(16f)
-            val sizeRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = if (centered) Gravity.CENTER_HORIZONTAL else Gravity.START
-            }
-            val sizeChips = ArrayList<TextView>()
-            for (sz in CardSize.values()) {
-                val chip = TextView(context).apply {
-                    text = sz.label
-                    typeface = semi
-                    textSize = 11f
-                    setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
-                    setOnClickListener {
-                        tick(this)
-                        selectedCardSize = sz
-                        sizeChips.forEachIndexed { idxChip, tv ->
-                            val active = CardSize.values()[idxChip] == sz
-                            tv.setTextColor(if (active) 0xFF0B0A12.toInt() else 0xCCFFFFFF.toInt())
-                            tv.background = GradientDrawable().apply {
-                                cornerRadius = 999f
-                                setColor(if (active) 0xFFFFFFFF.toInt() else 0x22FFFFFF)
-                            }
-                        }
-                    }
-                }
-                val active = sz == selectedCardSize
-                chip.setTextColor(if (active) 0xFF0B0A12.toInt() else 0xCCFFFFFF.toInt())
-                chip.background = GradientDrawable().apply {
-                    cornerRadius = 999f
-                    setColor(if (active) 0xFFFFFFFF.toInt() else 0x22FFFFFF)
-                }
-                sizeChips.add(chip)
-                sizeRow.addView(chip, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(6f)
-                })
-            }
-            root.addView(sizeRow)
-            addSpace(10f)
-
+            space(14f)
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = if (centered) Gravity.CENTER_HORIZONTAL else Gravity.START
-            }
-            fun pill(label: String, filled: Boolean, onTap: (TextView) -> Unit) = TextView(context).apply {
-                text = label
-                typeface = semi
-                textSize = 13f
-                setTextColor(if (filled) 0xFF0B0A12.toInt() else 0xFFFFFFFF.toInt())
                 gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    cornerRadius = 999f
-                    if (filled) setColor(0xFFFFFFFF.toInt())
-                    else {
-                        setColor(0x22FFFFFF)
-                        setStroke(dp(1f).coerceAtLeast(1), 0x66FFFFFF)
-                    }
-                }
-                setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
-                setOnClickListener { onTap(this) }
             }
-            val sharePill = pill("Share Card", true) {
-                tick(it)
-                scope.launch {
-                    val bmp = YearReprise2026Card.build(context, artwork, data, kind, artistPhotoUrl, selectedCardSize)
-                    onShare(bmp)
-                }
+            val palForCard = when (kind) {
+                SlideKind.TOP_ARTIST_REVEAL, SlideKind.TOP_5_ARTISTS -> prep.artistPal
+                else -> prep.primaryPal
             }
-            val savePill = pill("Save", false) {
-                tick(it)
-                scope.launch {
-                    val bmp = YearReprise2026Card.build(context, artwork, data, kind, artistPhotoUrl, selectedCardSize)
-                    onSave(bmp)
-                }
+            val sharePill = actionPill("Share", look, filled = true) { tv ->
+                tick(tv)
+                val bmp = YearReprise2026Card.render(context, data, kind, palForCard, prep.covers, prep.artistPhoto)
+                onShare(bmp)
+            }
+            val savePill = actionPill("Save", look, filled = false) { tv ->
+                tick(tv)
+                val bmp = YearReprise2026Card.render(context, data, kind, palForCard, prep.covers, prep.artistPhoto)
+                onSave(bmp)
             }
             row.addView(sharePill)
             row.addView(savePill, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
@@ -1015,46 +933,85 @@ class YearReprise2026Story(
         return root
     }
 
-    private fun songRankCard(rank: Int, title: String, subtitle: String, shimmer: Boolean): View = LinearLayout(context).apply {
+    private fun actionPill(label: String, look: Look, filled: Boolean, onTap: (TextView) -> Unit) = TextView(context).apply {
+        text = label
+        typeface = semi
+        textSize = 13f
+        includeFontPadding = false
+        setTextColor(if (filled) look.bg else look.fg)
+        gravity = Gravity.CENTER
+        background = GradientDrawable().apply {
+            cornerRadius = 999f
+            if (filled) setColor(look.fg)
+            else {
+                setColor(look.soft)
+                setStroke(dp(1f).coerceAtLeast(1), ColorUtils.setAlphaComponent(look.fg, 90))
+            }
+        }
+        setPadding(dp(20f), dp(10f), dp(20f), dp(10f))
+        layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        setOnClickListener { onTap(this) }
+    }
+
+    private fun songRankRow(
+        rank: Int,
+        title: String,
+        subtitle: String,
+        cover: Bitmap?,
+        look: Look,
+        highlight: Boolean,
+        compact: Boolean = false
+    ): View = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         background = GradientDrawable().apply {
-            cornerRadius = dp(16f).toFloat()
-            setColor(0x380B0A14)
-            setStroke(dp(if (shimmer) 1.5f else 1f).coerceAtLeast(1), if (shimmer) 0xAA22D3EE.toInt() else 0x33FFFFFF)
+            cornerRadius = dp(if (compact) 12f else 16f).toFloat()
+            setColor(if (highlight) look.tone else look.soft)
         }
-        setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
-        val badge = TextView(context).apply {
-            text = "0$rank"
+        setPadding(dp(12f), dp(if (compact) 7f else 10f), dp(12f), dp(if (compact) 7f else 10f))
+
+        val rankTv = TextView(context).apply {
+            text = "$rank"
             typeface = bold
-            textSize = 14f
-            setTextColor(0xFF0B0A12.toInt())
+            textSize = if (compact) 13f else 15f
             gravity = Gravity.CENTER
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF22D3EE.toInt(), 0xFFFF5E7E.toInt())
-            ).apply { cornerRadius = dp(10f).toFloat() }
+            setTextColor(if (highlight) look.fg else look.muted)
+            fontFeatureSettings = "tnum"
         }
-        addView(badge, LinearLayout.LayoutParams(dp(34f), dp(34f)))
+        addView(rankTv, LinearLayout.LayoutParams(dp(24f), LayoutParams.WRAP_CONTENT))
+
+        if (cover != null) {
+            val artSize = dp(if (compact) 32f else 42f)
+            val img = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = GradientDrawable().apply { cornerRadius = dp(7f).toFloat(); setColor(look.tone) }
+                clipToOutline = true
+                setImageBitmap(cover)
+            }
+            addView(img, LinearLayout.LayoutParams(artSize, artSize).apply { marginStart = dp(6f) })
+        }
+
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12f), 0, 0, 0)
+            setPadding(dp(10f), 0, 0, 0)
         }
         col.addView(TextView(context).apply {
             text = title
-            typeface = semi
-            textSize = 15f
+            typeface = if (highlight) bold else semi
+            textSize = if (compact) 13f else 15f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setTextColor(0xFFFFFFFF.toInt())
+            setTextColor(look.fg)
         })
         col.addView(TextView(context).apply {
             text = subtitle
             typeface = regular
-            textSize = 12f
+            textSize = if (compact) 11f else 12f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setTextColor(0xB8FFFFFF.toInt())
+            setTextColor(look.muted)
         })
         addView(col, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
     }
@@ -1079,7 +1036,8 @@ class YearReprise2026Story(
                 draggingDown = false
                 paused = true
                 slideAnim?.pause()
-                prism.pauseMotion()
+                activeAnims.forEach { it.pause() }
+                onHoldPause(true)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -1094,7 +1052,7 @@ class YearReprise2026Story(
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 paused = false
-                prism.startMotion()
+                onHoldPause(false)
                 if (draggingDown) {
                     val dy = ev.y - downY
                     if (dy > dp(120f)) {
@@ -1102,20 +1060,25 @@ class YearReprise2026Story(
                     } else {
                         animate().translationY(0f).setDuration(180L).start()
                         slideAnim?.resume()
+                        activeAnims.forEach { it.resume() }
                     }
                     return true
                 }
                 val held = System.currentTimeMillis() - downAt
                 if (held < 260L && ev.actionMasked == MotionEvent.ACTION_UP) {
                     tick(this)
-                    if (ev.x < width * 0.32f) showSlide((index - 1).coerceAtLeast(0))
-                    else showSlide(index + 1)
+                    if (ev.x < width * 0.32f) showSlide((index - 1).coerceAtLeast(0), forward = false)
+                    else showSlide(index + 1, forward = true)
                 } else {
                     slideAnim?.resume()
+                    activeAnims.forEach { it.resume() }
                 }
                 return true
             }
         }
         return super.onTouchEvent(ev)
     }
+
+    private fun font(resId: Int, fallback: Typeface): Typeface =
+        runCatching { ResourcesCompat.getFont(context, resId) }.getOrNull() ?: fallback
 }

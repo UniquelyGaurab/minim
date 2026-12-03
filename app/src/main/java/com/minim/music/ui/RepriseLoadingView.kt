@@ -31,7 +31,9 @@ class RepriseLoadingView(
     cover: Bitmap?,
     /** The theme's background and ink (Light, Dark, or Haze's scrim and ink). */
     base: Int,
-    ink: Int
+    ink: Int,
+    headlineOverride: String? = null,
+    subOverride: String? = null
 ) : FrameLayout(context) {
 
     private val backdrop = ImageView(context)
@@ -55,7 +57,7 @@ class RepriseLoadingView(
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         line = TextView(context).apply {
-            text = title(isWeek)
+            text = headlineOverride ?: title(isWeek)
             setTextColor(ink)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
             typeface = font(R.font.poppins_semibold, Typeface.DEFAULT_BOLD)
@@ -63,7 +65,7 @@ class RepriseLoadingView(
         }
         col.addView(line)
         col.addView(TextView(context).apply {
-            text = if (isWeek) "Weekly Reprise" else "Monthly Reprise"
+            text = subOverride ?: if (isWeek) "Weekly Reprise" else "Monthly Reprise"
             setTextColor(ColorUtils.setAlphaComponent(ink, 170))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = font(R.font.poppins_regular, Typeface.DEFAULT)

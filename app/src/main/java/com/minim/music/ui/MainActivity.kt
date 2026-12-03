@@ -7398,7 +7398,10 @@ class MainActivity : AppCompatActivity() {
                 val urls = com.minim.music.data.local.RepriseLoader.monthTopCovers(app.database, ym)
                 val bms = urls.mapNotNull { app.artworkPipeline.loadBitmap(it, RepriseTeaserArt.SIZE) }
                 val art = withContext(Dispatchers.Default) { RepriseTeaserArt.build(bms) }
-                if (::statsPeriodView.isInitialized) statsPeriodView.setTeaserArt(art.first, art.second)
+                if (::statsPeriodView.isInitialized) {
+                    statsPeriodView.setTeaserArt(art.first, art.second)
+                    statsPeriodView.year2026Teaser.setCovers(bms)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -7469,13 +7472,17 @@ class MainActivity : AppCompatActivity() {
     private fun dpPx(v: Float): Int = (v * resources.displayMetrics.density).toInt()
 
     /** 6.9.0 b76: the loading state while a Reprise isn't ready yet (never a spinner). */
-    private fun showRepriseLoading(isWeek: Boolean): RepriseLoadingView? {
+    private fun showRepriseLoading(
+        isWeek: Boolean,
+        headlineOverride: String? = null,
+        subOverride: String? = null
+    ): RepriseLoadingView? {
         val host = findViewById<ViewGroup>(android.R.id.content) ?: return null
         val haze = if (HazeBackdrop.active) hazeLook else null
         val (base, ink) = RepriseLoadingView.colors(app.preferences.isDarkTheme, haze)
         val url = app.playbackController.uiState.value.currentTrack?.thumbnailUrl
         val cover = url?.let { app.artworkPipeline.cachedBitmap(it, 160) ?: app.artworkPipeline.cachedBitmap(MusicArt.big(it), 720) }
-        val v = RepriseLoadingView(this, isWeek, cover, base, ink)
+        val v = RepriseLoadingView(this, isWeek, cover, base, ink, headlineOverride, subOverride)
         host.addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         v.appear()
         return v
@@ -7658,17 +7665,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Tapping the 2026 Teaser Card before Dec 15, 6:00 PM opens a spoiler-free Liquid Prism snippet. */
+    /** Tapping the 2026 Teaser Card before Dec 15, 6:00 PM opens a spoiler-free snippet. */
     private fun show2026TeaserSnippet() {
         val state = com.minim.music.data.stats.Reprise2026Clock.state(year2026Now())
         openSheet { box ->
             sheetHeading(
                 box,
                 "Your 2026 Reprised",
-                "Liquid Prism Edition · Drops Dec 15 at 6:00 PM"
+                "Drops Dec 15 at 6:00 PM"
             )
             val hero = YearReprise2026TeaserView(this).apply {
-                render(state.copy(subline = "26 moments, custom Liquid Prism posters, and your 2026 Mixtape — no stats revealed until the drop."))
+                applyPalette(pal)
+                render(state.copy(subline = "Your biggest year yet — Top 10 songs, hidden habits, and your 2026 Mixtape. Zero stats spoiled until the drop."))
             }
             val pad = dpPx(20f)
             val wrap = android.widget.FrameLayout(this).apply {
@@ -7682,10 +7690,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Loads full 2026 listening data and launches the 26-slide Liquid Prism 2026 Reprised story. */
+    /** Loads full 2026 listening data, preloads all covers & palettes during "Gathering your year…", and launches the 26-slide story. */
     private fun open2026Reprise() {
         if (yearReprise2026Story != null || recapStory != null) return
-        val loading = showRepriseLoading(false)
+        val loading = showRepriseLoading(
+            isWeek = false,
+            headlineOverride = "Gathering your year\u2026",
+            subOverride = "Your 2026 Reprised"
+        )
         lifecycleScope.launch {
             try {
                 val db = app.database
@@ -7709,8 +7721,39 @@ class MainActivity : AppCompatActivity() {
                 val data2026 = withContext(Dispatchers.Default) {
                     com.minim.music.data.stats.YearReprise2026Data.build(period, log, likedCount, lyricQuote, zone)
                 }
+
+                // Preload all Top 10 song covers, First Note cover, Top Artist photo, and cover palettes while loading screen is up
+                val dark = app.preferences.isDarkTheme
+                val covers = HashMap<String, android.graphics.Bitmap>()
+                val toLoad = LinkedHashMap<String, String>()
+                data2026.firstSong?.let { if (it.thumbnailUrl.isNotBlank()) toLoad[it.trackId] = it.thumbnailUrl }
+                for (s in data2026.topSongs.take(10)) {
+                    val u = StoryArt.coverCandidates(s.thumbnailUrl, s.trackId, MusicArt::big).firstOrNull() ?: s.thumbnailUrl
+                    if (u.isNotBlank()) toLoad[s.trackId] = u
+                }
+                kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                    for ((id, url) in toLoad) {
+                        val bmp = runCatching { app.artworkPipeline.loadBitmap(url, 360) }.getOrNull()
+                        if (bmp != null) covers[id] = bmp
+                    }
+                }
                 val topArtistName = data2026.topArtists.firstOrNull()?.name
-                val artistPhotoUrl = topArtistName?.let { app.preferences.artistPhoto(it) }
+                val artistPhotoUrl = topArtistName?.let {
+                    app.preferences.artistPhoto(it)
+                        ?: kotlinx.coroutines.withTimeoutOrNull(1_500L) { runCatching { artistPhotoUrl(it) }.getOrNull() }
+                }
+                val artistPhoto = artistPhotoUrl?.takeIf { it.isNotBlank() }?.let {
+                    kotlinx.coroutines.withTimeoutOrNull(1_500L) { runCatching { app.artworkPipeline.loadBitmap(it, 360) }.getOrNull() }
+                }
+                val primaryUrl = data2026.topSongs.firstOrNull()?.let { toLoad[it.trackId] }
+                val firstUrl = data2026.firstSong?.let { toLoad[it.trackId] }
+                val palUrls = listOfNotNull(primaryUrl, firstUrl, artistPhotoUrl).distinct()
+                val palMap = if (palUrls.isNotEmpty()) quickPals(palUrls, dark, 1_500L) else emptyMap()
+                val primaryPal = primaryUrl?.let { palMap[it] } ?: Pal.build(0, dark)
+                val firstPal = firstUrl?.let { palMap[it] } ?: primaryPal
+                val artistPal = artistPhotoUrl?.let { palMap[it] } ?: primaryPal
+                val prep2026 = YearReprise2026Prep(primaryPal, firstPal, artistPal, covers, artistPhoto)
+
                 suspend fun resolveTrack(id: String?, title: String, artist: String, thumb: String): Track? {
                     if (id.isNullOrBlank()) return null
                     return try { db.getTracksByIds(listOf(id)).firstOrNull() } catch (_: Exception) { null }
@@ -7731,8 +7774,7 @@ class MainActivity : AppCompatActivity() {
                 val story = YearReprise2026Story(
                     context = this@MainActivity,
                     data = data2026,
-                    artwork = app.artworkPipeline,
-                    artistPhotoUrl = artistPhotoUrl,
+                    prep = prep2026,
                     soundOn = music,
                     tick = { v -> haptic(v) },
                     onBars = { light ->
@@ -7770,25 +7812,28 @@ class MainActivity : AppCompatActivity() {
                         app.preferences.recapSound = on
                         recapMusic?.setMuted(!on)
                     },
+                    onHoldPause = { hold ->
+                        if (hold) recapMusic?.pause() else recapMusic?.resume()
+                    },
                     onDuck = { d -> recapMusic?.setDucked(d) },
                     onSlideChanged = { kind ->
                         val rm = recapMusic ?: return@YearReprise2026Story
                         when (kind.act) {
                             com.minim.music.data.stats.YearReprise2026Slides.Act.THE_START ->
-                                opener?.let { rm.crossfadeTo(it, 1_500L) }
+                                opener?.let { rm.crossfadeTo(it, 2_200L) }
                             com.minim.music.data.stats.YearReprise2026Slides.Act.SHAPE_OF_YEAR ->
-                                (act2Track ?: opener)?.let { rm.crossfadeTo(it, 1_500L) }
+                                (act2Track ?: opener)?.let { rm.crossfadeTo(it, 2_200L) }
                             com.minim.music.data.stats.YearReprise2026Slides.Act.THE_COUNTDOWN -> when (kind) {
                                 com.minim.music.data.stats.YearReprise2026Slides.SlideKind.TOP_SONG_TEASER ->
-                                    rm.fadeToSilence(600L)
+                                    rm.fadeToSilence(1_100L)
                                 com.minim.music.data.stats.YearReprise2026Slides.SlideKind.SONGS_5_4,
                                 com.minim.music.data.stats.YearReprise2026Slides.SlideKind.SONGS_3_2 ->
-                                    (act2Track ?: opener)?.let { rm.crossfadeTo(it, 1_500L) }
+                                    (act2Track ?: opener)?.let { rm.crossfadeTo(it, 2_200L) }
                                 else ->
-                                    (topTrack ?: opener)?.let { rm.crossfadeTo(it, 1_500L) }
+                                    (topTrack ?: opener)?.let { rm.crossfadeTo(it, 2_200L) }
                             }
                             com.minim.music.data.stats.YearReprise2026Slides.Act.WHO_YOU_ARE ->
-                                (topTrack ?: opener)?.let { rm.crossfadeTo(it, 1_500L) }
+                                (topTrack ?: opener)?.let { rm.crossfadeTo(it, 2_200L) }
                         }
                     },
                     onClosed = { close2026Reprise() }

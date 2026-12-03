@@ -75,7 +75,7 @@ class RecapMusic(context: Context) {
                     val dur = player.duration
                     val at = startAt(if (dur > 0) dur else 0L, startFraction)
                     if (at > 0L) player.seekTo(at)
-                    fadeTo(targetVol(), 1_600L)
+                    fadeTo(targetVol(), 2_000L)
                 }
             }
 
@@ -122,9 +122,9 @@ class RecapMusic(context: Context) {
         if (started && !released) fadeTo(targetVol(), 260L)
     }
 
-    fun crossfadeTo(track: Track, durationMs: Long = 1_500L) {
+    fun crossfadeTo(track: Track, durationMs: Long = 2_200L) {
         val half = (durationMs / 2L).coerceAtLeast(250L)
-        switchTo(track, fadeOutMs = half, silenceMs = 120L)
+        switchTo(track, fadeOutMs = half, silenceMs = 350L)
     }
 
     private fun targetVol(): Float = when {
@@ -134,7 +134,7 @@ class RecapMusic(context: Context) {
     }
 
     /** Fades cleanly into silence (used on the #1 Song Teaser before the reveal drops). */
-    fun fadeToSilence(fadeOutMs: Long = 550L) {
+    fun fadeToSilence(fadeOutMs: Long = 1_100L) {
         if (released) return
         pendingSwitch?.let { main.removeCallbacks(it) }
         pendingSwitch = null
@@ -188,7 +188,8 @@ class RecapMusic(context: Context) {
             override fun run() {
                 if (released) { done?.invoke(); return }
                 val f = ((android.os.SystemClock.uptimeMillis() - start).toFloat() / ms).coerceIn(0f, 1f)
-                level = from + (target - from) * f
+                val eased = f * f * (3f - 2f * f)
+                level = from + (target - from) * eased
                 player.volume = level
                 if (f < 1f) main.postDelayed(this, 16L) else { fade = null; done?.invoke() }
             }
