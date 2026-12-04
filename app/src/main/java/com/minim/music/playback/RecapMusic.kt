@@ -33,11 +33,9 @@ class RecapMusic(context: Context) {
     private val player: ExoPlayer
     private var released = false
     private var muted = false
-    private var ducked = false
     private var level = 0f
     private var fade: Runnable? = null
     private var started = false
-    var startFraction: Float = 0.3f
 
     init {
         val app = MinimApp.instance
@@ -73,9 +71,9 @@ class RecapMusic(context: Context) {
                 if (state == Player.STATE_READY && !started) {
                     started = true
                     val dur = player.duration
-                    val at = startAt(if (dur > 0) dur else 0L, startFraction)
+                    val at = startAt(if (dur > 0) dur else 0L)
                     if (at > 0L) player.seekTo(at)
-                    fadeTo(targetVol(), 2_000L)
+                    fadeTo(if (muted) 0f else VOLUME, 1_600L)
                 }
             }
 
@@ -85,70 +83,17 @@ class RecapMusic(context: Context) {
         })
     }
 
-    private var currentTrackId: String? = null
-    private var pendingSwitch: Runnable? = null
-
     fun play(track: Track) {
         if (released) return
-        pendingSwitch?.let { main.removeCallbacks(it) }
-        pendingSwitch = null
-        currentTrackId = track.id
         started = false
         player.setMediaItem(track.toMediaItem())
         player.prepare()
         player.play()
     }
 
-    /** Fades out the current song into a brief silence, then starts [track] from ~35% in. */
-    fun switchTo(track: Track, fadeOutMs: Long = 500L, silenceMs: Long = 450L) {
-        if (released || currentTrackId == track.id) return
-        pendingSwitch?.let { main.removeCallbacks(it) }
-        val r = Runnable {
-            pendingSwitch = null
-            if (!released) play(track)
-        }
-        pendingSwitch = r
-        val outMs = if (player.isPlaying && level > 0.01f) fadeOutMs else 0L
-        fadeTo(0f, outMs) {
-            if (released) return@fadeTo
-            player.pause()
-            if (silenceMs > 0L) main.postDelayed(r, silenceMs) else r.run()
-        }
-    }
-
-    fun setDucked(d: Boolean) {
-        if (ducked == d) return
-        ducked = d
-        if (started && !released) fadeTo(targetVol(), 260L)
-    }
-
-    fun crossfadeTo(track: Track, durationMs: Long = 2_200L) {
-        val half = (durationMs / 2L).coerceAtLeast(250L)
-        switchTo(track, fadeOutMs = half, silenceMs = 350L)
-    }
-
-    private fun targetVol(): Float = when {
-        muted -> 0f
-        ducked -> 0.16f
-        else -> VOLUME
-    }
-
-    /** Fades cleanly into silence (used on the #1 Song Teaser before the reveal drops). */
-    fun fadeToSilence(fadeOutMs: Long = 1_100L) {
-        if (released) return
-        pendingSwitch?.let { main.removeCallbacks(it) }
-        pendingSwitch = null
-        val outMs = if (player.isPlaying && level > 0.01f) fadeOutMs else 0L
-        fadeTo(0f, outMs) {
-            if (!released) player.pause()
-        }
-    }
-
-
-
     fun setMuted(m: Boolean) {
         muted = m
-        if (started) fadeTo(targetVol(), 350L)
+        if (started) fadeTo(if (m) 0f else VOLUME, 350L)
     }
 
     /** Holds while the app is in the background, carries on when it's back. */
@@ -167,8 +112,6 @@ class RecapMusic(context: Context) {
     fun release() {
         if (released) return
         released = true
-        pendingSwitch?.let { main.removeCallbacks(it) }
-        pendingSwitch = null
         fade?.let { main.removeCallbacks(it) }
         fade = null
         try { player.release() } catch (_: Exception) {}
@@ -188,8 +131,7 @@ class RecapMusic(context: Context) {
             override fun run() {
                 if (released) { done?.invoke(); return }
                 val f = ((android.os.SystemClock.uptimeMillis() - start).toFloat() / ms).coerceIn(0f, 1f)
-                val eased = f * f * (3f - 2f * f)
-                level = from + (target - from) * eased
+                level = from + (target - from) * f
                 player.volume = level
                 if (f < 1f) main.postDelayed(this, 16L) else { fade = null; done?.invoke() }
             }
@@ -206,9 +148,9 @@ class RecapMusic(context: Context) {
          * Where the song starts: about a third in (usually past the intro, near the chorus),
          * never so late that it ends almost at once. Short or unknown lengths start at the top.
          */
-        fun startAt(durationMs: Long, fraction: Float = 0.3f): Long {
+        fun startAt(durationMs: Long): Long {
             if (durationMs < 60_000L) return 0L
-            return (durationMs * fraction).toLong().coerceAtMost(durationMs - 45_000L).coerceAtLeast(0L)
+            return (durationMs * 0.3).toLong().coerceAtMost(durationMs - 45_000L).coerceAtLeast(0L)
         }
     }
 }

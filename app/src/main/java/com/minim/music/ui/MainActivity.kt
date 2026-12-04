@@ -1259,7 +1259,6 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    yearReprise2026Story != null -> close2026Reprise()
                     recapStory != null -> closeRecapStory()
                     // 5.0.0 part 3: the locked update pop-up doesn't close; Back leaves the app
                     isLockSheetOpen -> moveTaskToBack(true)
@@ -7289,9 +7288,6 @@ class MainActivity : AppCompatActivity() {
 
     /** Hidden previews only: moves the Monthly teaser's clock (0 = real time). */
     private var teaserClockShift = 0L
-    private var year2026ClockShift = 0L
-    private var year2026TickJob: Job? = null
-    private var yearReprise2026Story: YearReprise2026Story? = null
     /** Hidden previews only: forces the teaser's unlocked state. */
     private var teaserPreviewUnlocked: Boolean? = null
     /** Hidden previews only: a popup to show next time Home is quiet. */
@@ -7354,7 +7350,6 @@ class MainActivity : AppCompatActivity() {
         val t = RepriseClock.teaser(tn, unlocked)
         val today = java.time.Instant.ofEpochMilli(tn).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
         statsPeriodView.setTeaser(t, RepriseClock.tease(today))
-        render2026Teaser()
         statsPeriodView.setWeeklyLine(RepriseClock.weeklyTeaser(today))
         val now = System.currentTimeMillis()
         when (statsPeriodView.period) {
@@ -7398,10 +7393,7 @@ class MainActivity : AppCompatActivity() {
                 val urls = com.minim.music.data.local.RepriseLoader.monthTopCovers(app.database, ym)
                 val bms = urls.mapNotNull { app.artworkPipeline.loadBitmap(it, RepriseTeaserArt.SIZE) }
                 val art = withContext(Dispatchers.Default) { RepriseTeaserArt.build(bms) }
-                if (::statsPeriodView.isInitialized) {
-                    statsPeriodView.setTeaserArt(art.first, art.second)
-                    statsPeriodView.year2026Teaser.setCovers(bms)
-                }
+                if (::statsPeriodView.isInitialized) statsPeriodView.setTeaserArt(art.first, art.second)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -7472,17 +7464,13 @@ class MainActivity : AppCompatActivity() {
     private fun dpPx(v: Float): Int = (v * resources.displayMetrics.density).toInt()
 
     /** 6.9.0 b76: the loading state while a Reprise isn't ready yet (never a spinner). */
-    private fun showRepriseLoading(
-        isWeek: Boolean,
-        headlineOverride: String? = null,
-        subOverride: String? = null
-    ): RepriseLoadingView? {
+    private fun showRepriseLoading(isWeek: Boolean): RepriseLoadingView? {
         val host = findViewById<ViewGroup>(android.R.id.content) ?: return null
         val haze = if (HazeBackdrop.active) hazeLook else null
         val (base, ink) = RepriseLoadingView.colors(app.preferences.isDarkTheme, haze)
         val url = app.playbackController.uiState.value.currentTrack?.thumbnailUrl
         val cover = url?.let { app.artworkPipeline.cachedBitmap(it, 160) ?: app.artworkPipeline.cachedBitmap(MusicArt.big(it), 720) }
-        val v = RepriseLoadingView(this, isWeek, cover, base, ink, headlineOverride, subOverride)
+        val v = RepriseLoadingView(this, isWeek, cover, base, ink)
         host.addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         v.appear()
         return v
@@ -7639,237 +7627,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun year2026Now(): Long = System.currentTimeMillis() + year2026ClockShift
-
-    private fun render2026Teaser() {
-        if (!::statsPeriodView.isInitialized) return
-        val tv = statsPeriodView.year2026Teaser
-        tv.onDiveIn = {
-            haptic(tv)
-            open2026Reprise()
-        }
-        tv.onSnippetTap = {
-            haptic(tv)
-            show2026TeaserSnippet()
-        }
-        val state = com.minim.music.data.stats.Reprise2026Clock.state(year2026Now())
-        tv.render(state)
-        year2026TickJob?.cancel()
-        year2026TickJob = null
-        val wait = com.minim.music.data.stats.Reprise2026Clock.tickMs(state)
-        if (wait > 0L && StatsLive.visible(tab == Tab.STATS, isNowPlayingOpen, isSettingsOpen, wasStopped)) {
-            year2026TickJob = lifecycleScope.launch {
-                kotlinx.coroutines.delay(wait)
-                render2026Teaser()
-            }
-        }
-    }
-
-    /** Tapping the 2026 Teaser Card before Dec 15, 6:00 PM opens a spoiler-free snippet. */
-    private fun show2026TeaserSnippet() {
-        val state = com.minim.music.data.stats.Reprise2026Clock.state(year2026Now())
-        openSheet { box ->
-            sheetHeading(
-                box,
-                "Your 2026 Reprised",
-                "Drops Dec 15 at 6:00 PM"
-            )
-            val hero = YearReprise2026TeaserView(this).apply {
-                applyPalette(pal)
-                render(state.copy(subline = "Your biggest year yet — Top 10 songs, hidden habits, and your 2026 Mixtape. Zero stats spoiled until the drop."))
-            }
-            val pad = dpPx(20f)
-            val wrap = android.widget.FrameLayout(this).apply {
-                setPadding(pad, dpPx(6f), pad, dpPx(10f))
-                addView(hero)
-            }
-            box.addView(wrap)
-            sheetAction(box, R.drawable.ic_sparkle, "Drops Dec 15 · 6:00 PM", subtitle = "Your personal numbers stay sealed until then.") {
-                closeSheet()
-            }
-        }
-    }
-
-    /** Loads full 2026 listening data, preloads all covers & palettes during "Gathering your year…", and launches the 26-slide story. */
-    private fun open2026Reprise() {
-        if (yearReprise2026Story != null || recapStory != null) return
-        val loading = showRepriseLoading(
-            isWeek = false,
-            headlineOverride = "Gathering your year\u2026",
-            subOverride = "Your 2026 Reprised"
-        )
-        lifecycleScope.launch {
-            try {
-                val db = app.database
-                val zone = java.time.ZoneId.systemDefault()
-                val startDay = com.minim.music.data.stats.Days.key(java.time.LocalDate.of(2026, 1, 1))
-                val today = java.time.LocalDate.now(zone)
-                val endDay = com.minim.music.data.stats.Days.key(today)
-                val period = com.minim.music.data.local.RepriseLoader.period(db, startDay, endDay)
-                val log = try { com.minim.music.data.local.RepriseLog.rows(app.fermataBridge) } catch (_: Exception) { emptyList() }
-                val likedCount = try { db.getLikedSongs().size } catch (_: Exception) { 0 }
-                val topSongTrack = period.stats.topSong?.let { s ->
-                    try { db.getTracksByIds(listOf(s.trackId)).firstOrNull() } catch (_: Exception) { null }
-                        ?: Track(s.trackId, s.title, s.artist, 0L, s.thumbnailUrl, "https://music.youtube.com/watch?v=${s.trackId}")
-                }
-                val lyricQuote = topSongTrack?.let { tr ->
-                    try {
-                        val lrc = kotlinx.coroutines.withTimeoutOrNull(1_200L) { app.lyricsProvider.getLyrics(tr) }
-                        lrc?.lines?.firstOrNull { it.text.trim().length in 12..64 }?.text?.trim()
-                    } catch (_: Exception) { null }
-                }
-                val data2026 = withContext(Dispatchers.Default) {
-                    com.minim.music.data.stats.YearReprise2026Data.build(period, log, likedCount, lyricQuote, zone)
-                }
-
-                // Preload all Top 10 song covers, First Note cover, Top Artist photo, and cover palettes while loading screen is up
-                val dark = app.preferences.isDarkTheme
-                val covers = HashMap<String, android.graphics.Bitmap>()
-                val toLoad = LinkedHashMap<String, String>()
-                data2026.firstSong?.let { if (it.thumbnailUrl.isNotBlank()) toLoad[it.trackId] = it.thumbnailUrl }
-                for (s in data2026.topSongs.take(10)) {
-                    val u = StoryArt.coverCandidates(s.thumbnailUrl, s.trackId, MusicArt::big).firstOrNull() ?: s.thumbnailUrl
-                    if (u.isNotBlank()) toLoad[s.trackId] = u
-                }
-                kotlinx.coroutines.withTimeoutOrNull(4_500L) {
-                    for ((id, url) in toLoad) {
-                        val bmp = runCatching { app.artworkPipeline.loadBitmap(url, 360) }.getOrNull()
-                        if (bmp != null) covers[id] = bmp
-                    }
-                }
-                val topArtistName = data2026.topArtists.firstOrNull()?.name
-                val artistPhotoUrl = topArtistName?.let {
-                    app.preferences.artistPhoto(it)
-                        ?: kotlinx.coroutines.withTimeoutOrNull(1_500L) { runCatching { artistPhotoUrl(it) }.getOrNull() }
-                }
-                val artistPhoto = artistPhotoUrl?.takeIf { it.isNotBlank() }?.let {
-                    kotlinx.coroutines.withTimeoutOrNull(1_500L) { runCatching { app.artworkPipeline.loadBitmap(it, 360) }.getOrNull() }
-                }
-                val primaryUrl = data2026.topSongs.firstOrNull()?.let { toLoad[it.trackId] }
-                val firstUrl = data2026.firstSong?.let { toLoad[it.trackId] }
-                val palUrls = listOfNotNull(primaryUrl, firstUrl, artistPhotoUrl).distinct()
-                val palMap = if (palUrls.isNotEmpty()) quickPals(palUrls, dark, 1_500L) else emptyMap()
-                val primaryPal = primaryUrl?.let { palMap[it] } ?: Pal.build(0, dark)
-                val firstPal = firstUrl?.let { palMap[it] } ?: primaryPal
-                val artistPal = artistPhotoUrl?.let { palMap[it] } ?: primaryPal
-                val prep2026 = YearReprise2026Prep(primaryPal, firstPal, artistPal, covers, artistPhoto)
-
-                suspend fun resolveTrack(id: String?, title: String, artist: String, thumb: String): Track? {
-                    if (id.isNullOrBlank()) return null
-                    return try { db.getTracksByIds(listOf(id)).firstOrNull() } catch (_: Exception) { null }
-                        ?: Track(id, title, artist, 0L, thumb, "https://music.youtube.com/watch?v=$id")
-                }
-                val act1Track = data2026.firstSong?.let { resolveTrack(it.trackId, it.title, it.artist, it.thumbnailUrl) }
-                    ?: data2026.topSongs.getOrNull(2)?.let { resolveTrack(it.trackId, it.title, it.artist, it.thumbnailUrl) }
-                val act2Track = data2026.topSongs.getOrNull(1)?.let { resolveTrack(it.trackId, it.title, it.artist, it.thumbnailUrl) }
-                val topTrack = data2026.topSongs.firstOrNull()?.let { resolveTrack(it.trackId, it.title, it.artist, it.thumbnailUrl) }
-                val opener = act1Track ?: act2Track ?: topTrack
-                val soundOn = app.preferences.recapSound
-                val music = if (opener != null) {
-                    startRecapMusic(opener, soundOn)
-                    recapMusic?.startFraction = 0.35f
-                    soundOn
-                } else null
-
-                val story = YearReprise2026Story(
-                    context = this@MainActivity,
-                    data = data2026,
-                    prep = prep2026,
-                    soundOn = music,
-                    tick = { v -> haptic(v) },
-                    onBars = { light ->
-                        recapStoryLightBars = light
-                        updateSystemBars()
-                    },
-                    onShare = { bmp ->
-                        lifecycleScope.launch {
-                            val uri = RecapShare.shareUri(this@MainActivity, bmp, 2026)
-                            startActivity(RecapShare.shareIntent(uri))
-                        }
-                    },
-                    onSave = { bmp ->
-                        lifecycleScope.launch {
-                            val ok = RecapShare.save(this@MainActivity, bmp, 2026)
-                            showNote(if (ok) "Saved 2026 card to Pictures/Minim" else "Couldn't save image")
-                        }
-                    },
-                    onSaveMixtape = {
-                        lifecycleScope.launch {
-                            val ids = data2026.topSongs.map { it.trackId }.filter { it.isNotBlank() }
-                            if (ids.isEmpty()) return@launch
-                            val byId = app.database.getTracksByIds(ids).associateBy { it.id }
-                            val tracks = ids.mapNotNull { byId[it] }
-                            if (tracks.isEmpty()) return@launch
-                            val pid = app.database.createPlaylist("2026 Reprised · Top Songs")
-                            if (pid != -1L) {
-                                app.database.addTracksToPlaylist(pid, tracks)
-                                refreshData()
-                                showNote("Saved 2026 Reprised Mixtape")
-                            }
-                        }
-                    },
-                    onSound = { on ->
-                        app.preferences.recapSound = on
-                        recapMusic?.setMuted(!on)
-                    },
-                    onHoldPause = { hold ->
-                        if (hold) recapMusic?.pause() else recapMusic?.resume()
-                    },
-                    onDuck = { d -> recapMusic?.setDucked(d) },
-                    onSlideChanged = { kind ->
-                        val rm = recapMusic ?: return@YearReprise2026Story
-                        when (kind.act) {
-                            com.minim.music.data.stats.YearReprise2026Slides.Act.THE_START ->
-                                opener?.let { rm.crossfadeTo(it, 2_200L) }
-                            com.minim.music.data.stats.YearReprise2026Slides.Act.SHAPE_OF_YEAR ->
-                                (act2Track ?: opener)?.let { rm.crossfadeTo(it, 2_200L) }
-                            com.minim.music.data.stats.YearReprise2026Slides.Act.THE_COUNTDOWN -> when (kind) {
-                                com.minim.music.data.stats.YearReprise2026Slides.SlideKind.TOP_SONG_TEASER ->
-                                    rm.fadeToSilence(1_100L)
-                                com.minim.music.data.stats.YearReprise2026Slides.SlideKind.SONGS_5_4,
-                                com.minim.music.data.stats.YearReprise2026Slides.SlideKind.SONGS_3_2 ->
-                                    (act2Track ?: opener)?.let { rm.crossfadeTo(it, 2_200L) }
-                                else ->
-                                    (topTrack ?: opener)?.let { rm.crossfadeTo(it, 2_200L) }
-                            }
-                            com.minim.music.data.stats.YearReprise2026Slides.Act.WHO_YOU_ARE ->
-                                (topTrack ?: opener)?.let { rm.crossfadeTo(it, 2_200L) }
-                        }
-                    },
-                    onClosed = { close2026Reprise() }
-                )
-                yearReprise2026Story = story
-                val host = findViewById<ViewGroup>(android.R.id.content) ?: (root as ViewGroup)
-                host.addView(
-                    story,
-                    ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                )
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                showNote("Couldn't open 2026 Reprised right now")
-            } finally {
-                loading?.dismiss()
-            }
-        }
-    }
-
-    private fun close2026Reprise() {
-        val story = yearReprise2026Story ?: return
-        yearReprise2026Story = null
-        (story.parent as? ViewGroup)?.removeView(story)
-        stopRecapMusic()
-        recapStoryLightBars = null
-        updateSystemBars()
-    }
-
-    private fun preview2026Teaser(mode: com.minim.music.data.stats.Reprise2026Clock.PreviewMode) {
-        val now = System.currentTimeMillis()
-        year2026ClockShift = com.minim.music.data.stats.Reprise2026Clock.previewTimeMs(mode) - now
-        render2026Teaser()
-    }
-
-        /** Hidden previews: a teaser state, by moving the teaser's clock into this month. */
+    /** Hidden previews: a teaser state, by moving the teaser's clock into this month. */
     private fun previewTeaser(kind: ReprisePreview.Teaser) {
         val now = System.currentTimeMillis()
         teaserClockShift = ReprisePreview.at(kind, now) - now
@@ -8512,25 +8270,31 @@ class MainActivity : AppCompatActivity() {
             sheetAction(box, R.drawable.ic_sparkle, "Festival theme preview") {
                 closeSheet { app.toggleThemePreview { showPreviewToast(it) } }
             }
-            sheetAction(box, R.drawable.ic_play, "2026 Reprised (Full 26-Slide Story)") {
-                closeSheet {
-                    if (isSettingsOpen) closeSettings()
-                    open2026Reprise()
-                }
+            sheetAction(box, R.drawable.ic_play, "This week's Weekly Reprise") {
+                closeSheet { openPeriodReprise(true, RepriseClock.weekStart(java.time.LocalDate.now()), atCard = false) }
             }
-            for (mode in com.minim.music.data.stats.Reprise2026Clock.PreviewMode.values()) {
-                sheetAction(box, R.drawable.ic_history, mode.label) {
+            sheetAction(box, R.drawable.ic_play, "This month's Monthly Reprise") {
+                closeSheet { openPeriodReprise(false, java.time.LocalDate.now().withDayOfMonth(1), atCard = false) }
+            }
+            for (kind in ReprisePreview.Teaser.values()) {
+                sheetAction(box, R.drawable.ic_history, kind.label) {
                     closeSheet {
-                        preview2026Teaser(mode)
+                        previewTeaser(kind)
                         if (isSettingsOpen) closeSettings()
                         showTab(Tab.STATS)
                     }
                 }
             }
-            sheetAction(box, R.drawable.ic_close, "Reset 2026 preview clock") {
+            sheetAction(box, R.drawable.ic_auto_cover, "Weekly popup") {
                 closeSheet {
-                    year2026ClockShift = 0L
-                    render2026Teaser()
+                    previewReprisePopup(true)
+                    showNote("Go back to Home to see it")
+                }
+            }
+            sheetAction(box, R.drawable.ic_auto_cover, "Monthly popup") {
+                closeSheet {
+                    previewReprisePopup(false)
+                    showNote("Go back to Home to see it")
                 }
             }
         }

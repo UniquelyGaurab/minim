@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.drop
 import com.minim.music.data.stories.StoryLength
 import com.minim.music.data.stories.StoryProgress
 import com.minim.music.data.stories.StoryShelf
+import com.minim.music.data.stories.StoryShelf
 import com.minim.music.data.stories.StoryShelves
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -175,7 +176,7 @@ class StoriesScreen(
         adapter.setNewChannels(com.minim.music.data.stories.NewUploadRing.channelsWithNew(all, progress, System.currentTimeMillis()))
         adapter.newToYouOn = newToYou
         if (newToYou && channels.isNotEmpty()) {
-            // 5.7.0 u47: New to You, with played ones and followed channels left out
+            // Clean horizontal shelves for New to You, matching Under 20 mins and 30+ mins
             val items = com.minim.music.data.stories.NewToYou.visible(store.newToYou, channels, progress)
             val shown = items.filter { length.matches(it.durationSec) }
             val note = when {
@@ -185,10 +186,22 @@ class StoriesScreen(
                 items.isNotEmpty() -> res.getString(R.string.stories_none_length)
                 else -> res.getString(R.string.tapes_new_none)
             }
-            adapter.submitList(channels, null, res.getString(R.string.tapes_new_label), note, shown, length, progress, forceMeta = true)
+            val shelves = buildList {
+                if (shown.isNotEmpty()) {
+                    add(StoryShelf(StoryShelf.Kind.NEW, "", "", shown.take(8)))
+                    shown.groupBy { it.channelId }.forEach { (chId, list) ->
+                        if (chId.isNotBlank() && list.size >= 2) {
+                            add(StoryShelf(StoryShelf.Kind.CHANNEL, chId, list.first().channel, list))
+                        }
+                    }
+                }
+            }
+            adapter.shelfTitle = { sh -> if (sh.kind == StoryShelf.Kind.NEW) res.getString(R.string.tapes_new_label) else null }
+            adapter.submitShelves(channels, shelves, note, null, length, progress)
             adapter.setPalette(host.palette())
             return
         }
+        adapter.shelfTitle = null
         val sel = selectedId
         val status = when {
             loading -> res.getString(R.string.stories_loading)
