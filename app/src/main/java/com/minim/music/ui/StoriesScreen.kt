@@ -190,7 +190,7 @@ class StoriesScreen(
                     add(StoryShelf(StoryShelf.Kind.CHANNEL, "", res.getString(R.string.tapes_new_label), shown.take(8)))
                     shown.groupBy { it.channelId }.forEach { (chId, list) ->
                         if (chId.isNotBlank() && list.size >= 2) {
-                            add(StoryShelf(StoryShelf.Kind.CHANNEL, chId, list.first().channel, list))
+                            add(StoryShelf(StoryShelf.Kind.CHANNEL, chId, list.first().channelName, list))
                         }
                     }
                 }
