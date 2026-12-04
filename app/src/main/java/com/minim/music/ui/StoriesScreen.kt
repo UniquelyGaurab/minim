@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.drop
 import com.minim.music.data.stories.StoryLength
 import com.minim.music.data.stories.StoryProgress
 import com.minim.music.data.stories.StoryShelf
-import com.minim.music.data.stories.StoryShelf
 import com.minim.music.data.stories.StoryShelves
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -188,7 +187,7 @@ class StoriesScreen(
             }
             val shelves = buildList {
                 if (shown.isNotEmpty()) {
-                    add(StoryShelf(StoryShelf.Kind.NEW, "", "", shown.take(8)))
+                    add(StoryShelf(StoryShelf.Kind.CHANNEL, "", res.getString(R.string.tapes_new_label), shown.take(8)))
                     shown.groupBy { it.channelId }.forEach { (chId, list) ->
                         if (chId.isNotBlank() && list.size >= 2) {
                             add(StoryShelf(StoryShelf.Kind.CHANNEL, chId, list.first().channel, list))
@@ -196,12 +195,10 @@ class StoriesScreen(
                     }
                 }
             }
-            adapter.shelfTitle = { sh -> if (sh.kind == StoryShelf.Kind.NEW) res.getString(R.string.tapes_new_label) else null }
             adapter.submitShelves(channels, shelves, note, null, length, progress)
             adapter.setPalette(host.palette())
             return
         }
-        adapter.shelfTitle = null
         val sel = selectedId
         val status = when {
             loading -> res.getString(R.string.stories_loading)
