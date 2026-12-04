@@ -100,6 +100,10 @@ class StatsPeriodView(
     /** 75: "Open your weekly Reprise" on the Week pill, "Open your October Reprise" on Month. */
     private val repriseLink = text(13f, semi, "text:fg")
     private var repriseLinkAction: (() -> Unit)? = null
+    private val yearNoticeBox = LinearLayout(ctx)
+    private val yearNoticeBody = text(13f, regular, "text:fg")
+    private val yearNoticeArrow = ImageView(ctx)
+    private var yearNoticeOpen = false
 
     private val hero = LinearLayout(ctx)
     private val heroTotal = text(34f, bold, "text:fg")
@@ -134,6 +138,8 @@ class StatsPeriodView(
         repriseLink.id = R.id.stats_reprise_link
         repriseLink.setOnClickListener { v -> repriseLinkAction?.let { cb.tick(v); it() } }
         host.addView(repriseLink, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34f)).apply { topMargin = dp(12f) })
+        buildYearNotice()
+        host.addView(yearNoticeBox, lp(top = 14f))
         hero.orientation = LinearLayout.VERTICAL
         hero.addView(heroTotal)
         hero.addView(heroCompare, lp(top = 2f))
@@ -201,6 +207,7 @@ class StatsPeriodView(
         teaserRing.setColors(p.fg)
         styleTeaserFrame()
         styleRepriseLink()
+        styleYearNotice()
     }
 
     // ------------------------------------------------------------------ hero, lists, insights
@@ -568,6 +575,57 @@ class StatsPeriodView(
     internal var todayOverride: Int? = null
 
     private fun todayKey(): Int = todayOverride ?: com.minim.music.data.stats.Days.keyOf(System.currentTimeMillis())
+
+
+    // ------------------------------------------------------------------ 2026 notice (until Jan 7, 2027)
+
+    private fun buildYearNotice() {
+        val show = java.time.LocalDate.now() <= java.time.LocalDate.of(2027, 1, 7)
+        yearNoticeBox.visibility = if (show) View.VISIBLE else View.GONE
+        yearNoticeBox.orientation = LinearLayout.VERTICAL
+        yearNoticeBox.background = rounded(18f)
+        yearNoticeBox.setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+        yearNoticeBox.isClickable = true
+        yearNoticeBox.isFocusable = true
+
+        val topRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleCol = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val head = text(14f, semi, "text:fg").apply {
+            text = "No 2026 Reprised this year"
+        }
+        val cue = text(12f, regular, "text:muted").apply {
+            text = "Tap to read why"
+        }
+        titleCol.addView(head)
+        titleCol.addView(cue, lp(top = 2f))
+        topRow.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        yearNoticeArrow.setImageResource(R.drawable.ic_chevron_down)
+        yearNoticeArrow.tag = "tint:muted"
+        topRow.addView(yearNoticeArrow, LinearLayout.LayoutParams(dp(18f), dp(18f)).apply { marginStart = dp(12f) })
+
+        yearNoticeBox.addView(topRow)
+
+        yearNoticeBody.text = "Minim launched in October, so there isn't a full year of listening to wrap up yet. Instead of forcing a tiny recap, we're saving our first full Yearly Reprised for 2027—built on a full twelve months of your music.\n\nWant to see everything you've played so far? Tap the All time tab right here in Stats. Your Weekly and Monthly Reprises will keep dropping as usual."
+        yearNoticeBody.setLineSpacing(0f, 1.25f)
+        yearNoticeBody.visibility = View.GONE
+        yearNoticeBox.addView(yearNoticeBody, lp(top = 10f))
+
+        yearNoticeBox.setOnClickListener {
+            cb.tick(it)
+            yearNoticeOpen = !yearNoticeOpen
+            yearNoticeBody.visibility = if (yearNoticeOpen) View.VISIBLE else View.GONE
+            yearNoticeArrow.animate().rotation(if (yearNoticeOpen) 180f else 0f).setDuration(180L).start()
+        }
+    }
+
+    private fun styleYearNotice() {
+        (yearNoticeBox.background as? GradientDrawable)?.setColor(ColorUtils.setAlphaComponent(pal.fg, 0x12))
+        yearNoticeArrow.setColorFilter(pal.muted)
+    }
 
     // ------------------------------------------------------------------ the Monthly teaser
 

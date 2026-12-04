@@ -127,9 +127,14 @@ class FullscreenLyrics(
         ResourcesCompat.getFont(overlay.context, R.font.poppins_regular)
     )
     /** 5.6.0: AI translation button (top right) and its failure note (top middle). */
+    private val actionCapsule: android.widget.LinearLayout = overlay.findViewById(R.id.fs_action_capsule)
+    private val actionDivider: View = overlay.findViewById(R.id.fs_action_divider)
     private val translateBtn: ImageView = overlay.findViewById(R.id.fs_translate)
     /** 6.6.0: share lyrics as a card. */
     private val shareBtn: ImageView = overlay.findViewById(R.id.fs_share)
+    private val actionCapsuleBg = android.graphics.drawable.GradientDrawable().apply {
+        cornerRadius = 999f * overlay.resources.displayMetrics.density
+    }
     private val aiBadge: View? = overlay.findViewById(R.id.fs_ai_badge)
     private val selectFont = runCatching { ResourcesCompat.getFont(overlay.context, R.font.poppins_semibold) }.getOrNull()
     /** 6.6.0: select mode's bottom row: "2/5" and the Share pill. */
@@ -296,7 +301,8 @@ class FullscreenLyrics(
         bar.onEdge = { host.edgeTick(bar) }
         seekPill.background = seekPillBg
         overlay.excludeView = bar
-        overlay.moreExcluded = listOf(translateBtn, translateNote, captionPill, ai.panel, ai.redo, shareBtn, selectBar, selectHint)
+        actionCapsule.background = actionCapsuleBg
+        overlay.moreExcluded = listOf(actionCapsule, translateBtn, translateNote, captionPill, ai.panel, ai.redo, shareBtn, selectBar, selectHint)
         setUpSelect()
         ai.onListHidden = { hidden ->
             list.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
@@ -304,6 +310,7 @@ class FullscreenLyrics(
             if (hidden) hideTranslateNote()
             if (hidden) cancelSelect()
             refreshShareButton()
+            syncActionCapsule()
         }
         captionPill.setOnClickListener {
             if (state != State.OPEN || captionPill.visibility != View.VISIBLE) return@setOnClickListener
@@ -707,10 +714,11 @@ class FullscreenLyrics(
         list.translationY = lift
         message.alpha = a * MESSAGE_ALPHA
         message.translationY = lift
-        translateBtn.alpha = a
+        actionCapsule.alpha = a
+        translateBtn.alpha = 1f
         translateNote.alpha = a
         captionPill.alpha = a
-        shareBtn.alpha = a
+        shareBtn.alpha = 1f
         selectBar.alpha = a
         ai.setAlpha(a, lift)
         if (selection != null) aiBadge?.alpha = 0f
@@ -947,15 +955,12 @@ class FullscreenLyrics(
         styleSelectControls()
     }
 
-    /** Share sits just left of translate, or where translate is when that's hidden; the bar above the progress bar. */
+    /** Positions the top-right action capsule and the bottom selection bar. */
     private fun placeShareControls(top: Int) {
-        val transShown = translateBtn.visibility == View.VISIBLE
-        val end = dp(14f).toInt() + if (transShown) dp(44f + 2f).toInt() else 0
-        (shareBtn.layoutParams as? FrameLayout.LayoutParams)?.let {
-            if (it.topMargin != top || it.marginEnd != end) {
+        (actionCapsule.layoutParams as? FrameLayout.LayoutParams)?.let {
+            if (it.topMargin != top) {
                 it.topMargin = top
-                it.marginEnd = end
-                shareBtn.layoutParams = it
+                actionCapsule.layoutParams = it
             }
         }
         val barBottom = insetBottom + dp(BAR_BOTTOM_DP + BAR_HEIGHT_DP + SELECT_BAR_GAP_DP).toInt()
@@ -980,10 +985,22 @@ class FullscreenLyrics(
         val v = if (show) View.VISIBLE else View.GONE
         if (shareBtn.visibility != v) {
             shareBtn.visibility = v
-            shareBtn.alpha = FullscreenLyricsLook.linesAlpha(mix)
         }
         if (!show) cancelSelect()
+        syncActionCapsule()
         placeShareControls(insetTop + dp(TRANSLATE_TOP_DP).toInt())
+    }
+
+    private fun syncActionCapsule() {
+        val shareShown = shareBtn.visibility == View.VISIBLE
+        val transShown = translateBtn.visibility == View.VISIBLE
+        val any = shareShown || transShown
+        val capsuleVis = if (any) View.VISIBLE else View.GONE
+        if (actionCapsule.visibility != capsuleVis) {
+            actionCapsule.visibility = capsuleVis
+            if (any) actionCapsule.alpha = FullscreenLyricsLook.linesAlpha(mix)
+        }
+        actionDivider.visibility = if (shareShown && transShown) View.VISIBLE else View.GONE
     }
 
     private fun styleSelectControls() {
@@ -1358,6 +1375,7 @@ class FullscreenLyrics(
         langPlan = data?.let { d -> LyricLanguage.plan(d.lines.map { it.text }) }
         val show = langPlan?.showButton == true
         translateBtn.visibility = if (show) View.VISIBLE else View.GONE
+        syncActionCapsule()
         refreshShareButton()
         styleTranslateControls()
         if (show && translateOn && state != State.CLOSED) startTranslation(animate = state == State.OPEN)
@@ -1593,12 +1611,7 @@ class FullscreenLyrics(
     private fun placeTranslateControls() {
         val top = insetTop + dp(TRANSLATE_TOP_DP).toInt()
         placeShareControls(top)
-        (translateBtn.layoutParams as? FrameLayout.LayoutParams)?.let {
-            if (it.topMargin != top) {
-                it.topMargin = top
-                translateBtn.layoutParams = it
-            }
-        }
+
         val noteTop = top + dp(TRANSLATE_NOTE_SHIFT_DP).toInt()
         (translateNote.layoutParams as? FrameLayout.LayoutParams)?.let {
             if (it.topMargin != noteTop) {
@@ -1618,6 +1631,10 @@ class FullscreenLyrics(
 
     /** Ink colours; a soft filled circle behind the icon while translations are on. */
     private fun styleTranslateControls() {
+        val strokeW = (1f * overlay.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        actionCapsuleBg.setColor((ink and 0x00FFFFFF) or (0x18 shl 24))
+        actionCapsuleBg.setStroke(strokeW, (ink and 0x00FFFFFF) or (0x38 shl 24))
+        actionDivider.setBackgroundColor((ink and 0x00FFFFFF) or (0x30 shl 24))
         translateBtn.imageTintList = ColorStateList.valueOf(ink)
         translateOnBg.setColor((ink and 0x00FFFFFF) or (TRANSLATE_ON_FILL shl 24))
         val bg = if (translateOn) translateOnBg else null

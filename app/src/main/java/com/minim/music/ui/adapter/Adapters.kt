@@ -687,8 +687,10 @@ class QueueAdapter(
     private val onRemove: (id: String, queueIndex: Int) -> Unit,
     /** v4.8: long-press a queue row for the song menu (queue index). */
     private val onLongClick: (Int) -> Unit = {},
-    private val haptic: (View, Int) -> Unit = { _, _ -> }
-) : RecyclerView.Adapter<QueueAdapter.Holder>() {
+    private val haptic: (View, Int) -> Unit = { _, _ -> },
+    private val onTuneDrift: () -> Unit = {},
+    private val onRefreshDrift: () -> Unit = {}
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     /** 5.5.1: a song row is being dragged by its handle. */
     var isDragging = false
@@ -707,6 +709,8 @@ class QueueAdapter(
     private var dragFromShown = -1
     private var dragId: String? = null
     private var dragOffset = 0
+    private var driftFooterActive = false
+    private var driftModeLabel = ""
 
     private val touchHelper = ItemTouchHelper(DragCallback())
 
@@ -779,14 +783,33 @@ class QueueAdapter(
     private fun redrawAll() = notifyDataSetChanged()
 
     /** 5.5.1: every row drawn again (a remove that didn't go through puts its row back). */
+    fun setDriftFooter(active: Boolean, modeLabel: String) {
+        if (driftFooterActive == active && driftModeLabel == modeLabel) return
+        driftFooterActive = active
+        driftModeLabel = modeLabel
+        if (!isDragging) redrawAll()
+    }
+
     fun redraw() = redrawAll()
 
-    override fun getItemCount(): Int = shown.size
+    private fun hasFooter(): Boolean = driftFooterActive && shown.isNotEmpty()
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(inflate(parent, R.layout.item_queue_track))
+    override fun getItemCount(): Int = shown.size + if (hasFooter()) 1 else 0
+
+    override fun getItemViewType(position: Int): Int =
+        if (hasFooter() && position == shown.size) VIEW_TYPE_FERMATA_FOOTER else VIEW_TYPE_TRACK
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder =
+        if (viewType == VIEW_TYPE_FERMATA_FOOTER) FermataFooterHolder(inflate(parent, R.layout.item_queue_fermata_footer))
+        else Holder(inflate(parent, R.layout.item_queue_track))
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
-    override fun onBindViewHolder(holder: Holder, position: Int) {
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        if (holder is FermataFooterHolder) {
+            holder.bind(driftModeLabel, pal, onTuneDrift, onRefreshDrift)
+            return
+        }
+        holder as Holder
         val track = shown[position]
         val pinned = QueueEdit.isPinned(position, activeIndex)
         holder.bind(track, pinned, artwork, pal)
@@ -817,7 +840,8 @@ class QueueAdapter(
         }
     }
 
-    override fun onViewRecycled(holder: Holder) {
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        if (holder !is Holder) return
         holder.itemView.animate().cancel()
         holder.itemView.alpha = 1f
         holder.itemView.translationX = 0f
@@ -939,6 +963,19 @@ class QueueAdapter(
         }
     }
 
+    class FermataFooterHolder(view: View) : RecyclerView.ViewHolder(view) {
+        private val title: TextView = view.findViewById(R.id.queue_fermata_title)
+        private val tune: View = view.findViewById(R.id.queue_fermata_tune)
+        private val refresh: View = view.findViewById(R.id.queue_fermata_refresh)
+
+        fun bind(modeLabel: String, pal: Pal, onTune: () -> Unit, onRefresh: () -> Unit) {
+            title.text = itemView.resources.getString(R.string.queue_fermata_title, modeLabel)
+            tune.setOnClickListener { onTune() }
+            refresh.setOnClickListener { onRefresh() }
+            Painter.paint(itemView, pal)
+        }
+    }
+
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
         val row: View = view.findViewById(R.id.queue_row)
         private val art: ImageView = view.findViewById<ImageView>(R.id.queue_art).apply { clipToOutline = true }
@@ -978,6 +1015,8 @@ class QueueAdapter(
         const val LIFT_DP = 8f
         const val LIFT_MS = 150L
         const val SETTLE_MS = 280L
+        const val VIEW_TYPE_TRACK = 0
+        const val VIEW_TYPE_FERMATA_FOOTER = 1
         const val REMOVE_SLIDE_MS = 160L
     }
 }

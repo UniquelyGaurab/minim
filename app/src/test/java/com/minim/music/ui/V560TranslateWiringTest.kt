@@ -16,8 +16,9 @@ class V560TranslateWiringTest {
     @Test
     fun button_sits_top_right_and_note_says_retry() {
         val xml = src("res/layout/view_fullscreen_lyrics.xml")
+        val capsule = xml.substringAfter("@+id/fs_action_capsule\"").substringBefore(">")
+        assertTrue(capsule.contains("top|end"))
         val btn = xml.substringAfter("@+id/fs_translate\"").substringBefore("/>")
-        assertTrue(btn.contains("top|end"))
         assertTrue(btn.contains("visibility=\"gone\""))
         val strings = src("res/values/strings.xml")
         assertTrue(strings.contains("Couldn\\'t translate, tap to retry"))
@@ -29,7 +30,7 @@ class V560TranslateWiringTest {
         for (must in listOf(
             "LyricLanguage.plan(", "showButton", "host.tapHaptic(translateBtn)", "host.savedTranslation(data)",
             "host.translateLyrics(data)", "adapter.setLoading(", "adapter.setReady(", "showTranslateNote()",
-            "overlay.moreExcluded = listOf(translateBtn, translateNote, captionPill, ai.panel, ai.redo, shareBtn, selectBar, selectHint)", "resetTranslation()",
+            "overlay.moreExcluded = listOf(actionCapsule, translateBtn, translateNote, captionPill, ai.panel, ai.redo, shareBtn, selectBar, selectHint)", "resetTranslation()",
         )) assertTrue(must, fs.contains(must))
         val main = src("java/com/minim/music/ui/MainActivity.kt")
         assertTrue(main.contains("app.lyricsTranslator.translate("))

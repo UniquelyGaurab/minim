@@ -55,7 +55,8 @@ object DriftUiLogic {
 class DriftUiController(
     root: View,
     private val animationsOn: () -> Boolean,
-    private val onBadgeTap: (View) -> Unit
+    private val onBadgeTap: (View) -> Unit,
+    private val onStateChanged: ((Boolean, String) -> Unit)? = null
 ) {
     private val context = root.context
     private val density = context.resources.displayMetrics.density
@@ -66,6 +67,12 @@ class DriftUiController(
     private val homeIcon: ImageView? = root.findViewById(R.id.home_drift_icon)
     private val homeText: TextView? = root.findViewById(R.id.home_drift_text)
     private val homeListening: TextView? = root.findViewById(R.id.home_listening)
+
+    // Up Next (Queue) header Drift pill
+    private val queuePill: View? = root.findViewById(R.id.queue_drift)
+    private val queueDot: View? = root.findViewById(R.id.queue_drift_dot)
+    private val queueIcon: ImageView? = root.findViewById(R.id.queue_drift_icon)
+    private val queueText: TextView? = root.findViewById(R.id.queue_drift_text)
 
     // Now Playing views
     private val npVibing: TextView? = root.findViewById(R.id.np_vibing)
@@ -107,8 +114,10 @@ class DriftUiController(
         isStory = currentTrackIsStory
         explore = driftExplore
         renderHome()
+        renderQueuePill()
         renderNowPlaying()
         syncPulses()
+        onStateChanged?.invoke(DriftUiLogic.isDriftingSong(active, currentTrackIsStory), dialLabel(driftExplore))
     }
 
     /** Updates just the dial value (e.g. while scrubbing in the Drift sheet). */
@@ -116,6 +125,7 @@ class DriftUiController(
         if (explore == driftExplore) return
         explore = driftExplore
         renderNowPlayingBadgeText()
+        onStateChanged?.invoke(DriftUiLogic.isDriftingSong(driftActive, isStory), dialLabel(explore))
     }
 
     /** Lifecycle visibility hooks so zero frames run in background or behind other screens. */
@@ -137,6 +147,7 @@ class DriftUiController(
         lastPal = pal
         homeOverridePal = homePal
         paintHomePill(homePal ?: pal)
+        paintQueuePill(pal)
         paintNowPlayingBadge(pal)
     }
 
@@ -165,6 +176,29 @@ class DriftUiController(
             else R.string.youre_listening
         )
         paintHomePill(homeOverridePal ?: lastPal)
+    }
+
+    private fun renderQueuePill() {
+        val active = driftActive
+        queueText?.text = context.getString(if (active) R.string.drift_drifting else R.string.drift_pill)
+        queuePill?.contentDescription = context.getString(
+            if (active) R.string.drift_drifting_desc else R.string.drift_open_desc
+        )
+        queueDot?.visibility = if (active) View.VISIBLE else View.GONE
+        queuePill?.setBackgroundResource(if (active) R.drawable.shape_pill else R.drawable.shape_pill_outline)
+        queueIcon?.tag = if (active) "tint:bg" else "tint:fg"
+        queueText?.tag = if (active) "text:bg" else "text:fg"
+        queueDot?.tag = if (active) "fill:bg" else "fill:fg"
+        paintQueuePill(lastPal)
+    }
+
+    private fun paintQueuePill(p: Pal) {
+        val pill = queuePill ?: return
+        pill.backgroundTintList = ColorStateList.valueOf(p.fg)
+        val contentColor = if (driftActive) p.bg else p.fg
+        queueIcon?.imageTintList = ColorStateList.valueOf(contentColor)
+        queueText?.setTextColor(contentColor)
+        queueDot?.backgroundTintList = ColorStateList.valueOf(contentColor)
     }
 
     private fun renderNowPlaying() {

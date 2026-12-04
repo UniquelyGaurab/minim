@@ -57,6 +57,8 @@ object LandscapeMetrics {
         val statusBottomMarginPx: Int,
         val deckPaddingTopPx: Int,
         val lyricGapPx: Int,
+        val metaGapPx: Int,
+        val controlsGapPx: Int,
         val deckPaddingBottomPx: Int
     )
 
@@ -94,16 +96,15 @@ object LandscapeMetrics {
 
         val baseBottomPad = px(24f)
         val minGap = px(12f)
-        val maxGap = px(26f)
-        val minChrome = statusHeightPx + lyricHeightPx + deckBelowLyricPx + baseBottomPad + minGap * 4
+        val maxGap = px(34f)
+        val minChrome = statusHeightPx + lyricHeightPx + deckBelowLyricPx + baseBottomPad + minGap * 6
         val artSize = portraitNowPlayingArtPx(widthPx, availHeightPx, minChrome, d)
 
         val fixedHeight = statusHeightPx + artSize + lyricHeightPx + deckBelowLyricPx + baseBottomPad
         val spare = (availHeightPx - fixedHeight).coerceAtLeast(0)
-        val gap = (spare / 4f).roundToInt().coerceIn(px(8f), maxGap)
-        val excess = (spare - gap * 4).coerceAtLeast(0)
-        // Uplift upper half gently on very tall phones while keeping bottom controls off the floor
-        val extraTop = (excess * 0.35f).roundToInt()
+        val gap = (spare / 6f).roundToInt().coerceIn(px(10f), maxGap)
+        val excess = (spare - gap * 6).coerceAtLeast(0)
+        val extraTop = (excess * 0.4f).roundToInt()
         val extraBottom = excess - extraTop
 
         // np_back (28dp) sits centered inside np_top_bar (40dp) -> 6dp trailing air at top bar bottom.
@@ -114,10 +115,12 @@ object LandscapeMetrics {
         return PortraitNowPlayingRhythm(
             artSizePx = artSize,
             visualGapPx = gap,
-            statusTopMarginPx = (gap - topBarInset + extraTop).coerceAtLeast(px(2f)),
+            statusTopMarginPx = (gap - topBarInset + extraTop).coerceIn(px(2f), gap),
             statusBottomMarginPx = gap,
             deckPaddingTopPx = (gap - lyricInnerInset).coerceAtLeast(px(2f)),
             lyricGapPx = (gap - lyricInnerInset).coerceAtLeast(px(4f)),
+            metaGapPx = gap,
+            controlsGapPx = gap,
             deckPaddingBottomPx = baseBottomPad + extraBottom
         )
     }
@@ -464,8 +467,8 @@ class LandscapeController(
             val lyricH = dp(56f)
             setHeight(npLyric, lyricH)
             setHeight(npGapLyric, 0)
-            setHeight(npGapMeta, dp(14f))
-            setHeight(npGapControls, dp(16f))
+            setHeight(npGapMeta, 0)
+            setHeight(npGapControls, 0)
             (npPillRow?.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
                 if (lp.gravity != Gravity.CENTER_HORIZONTAL) {
                     lp.gravity = Gravity.CENTER_HORIZONTAL
@@ -501,6 +504,8 @@ class LandscapeController(
                 height = rhythm.artSizePx
             }
             setHeight(npGapLyric, rhythm.lyricGapPx)
+            setHeight(npGapMeta, rhythm.metaGapPx)
+            setHeight(npGapControls, rhythm.controlsGapPx)
             deck.setPadding(0, rhythm.deckPaddingTopPx, 0, rhythm.deckPaddingBottomPx)
             deck.updateLayoutParams<LinearLayout.LayoutParams> {
                 width = wantedWidth

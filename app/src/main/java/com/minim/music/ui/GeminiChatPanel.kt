@@ -102,6 +102,7 @@ class GeminiChatPanel(
     private val modelLabel: TextView = root.findViewById(R.id.gemini_model_label)
     private val newChat: TextView = root.findViewById(R.id.gemini_new)
     private val contextChip: View = root.findViewById(R.id.gemini_context)
+    private val contextArt: ImageView = root.findViewById<ImageView>(R.id.gemini_context_art).apply { clipToOutline = true }
     private val contextText: TextView = root.findViewById(R.id.gemini_context_text)
     private val scroll: NestedScrollView = root.findViewById(R.id.gemini_scroll)
     private val list: LinearLayout = root.findViewById(R.id.gemini_list)
@@ -200,6 +201,7 @@ class GeminiChatPanel(
         starter(R.id.gemini_starter_roast, R.string.gemini_starter_roast_msg)
         starter(R.id.gemini_starter_playlist, R.string.gemini_starter_playlist_msg)
         starter(R.id.gemini_starter_translate, R.string.gemini_starter_translate_msg)
+        starter(R.id.gemini_starter_vibe, R.string.gemini_starter_vibe_msg)
 
         // the input rides up with the keyboard, frame by frame
         ViewCompat.setWindowInsetsAnimationCallback(
@@ -661,7 +663,8 @@ class GeminiChatPanel(
         if (song == null) {
             contextChip.visibility = View.GONE
         } else {
-            contextText.text = "♪  " + song.title
+            contextText.text = if (song.artist.isNotBlank()) "${song.title} · ${song.artist}" else song.title
+            host.loadArt(contextArt, song.thumbnailUrl, dp(34))
             contextChip.visibility = View.VISIBLE
             contextChip.alpha = 1f
             contextChip.scaleX = 1f
@@ -728,13 +731,22 @@ class GeminiChatPanel(
         val v: View = if (host.needsKeyUpFront()) {
             errorView(GeminiProblem.NoKey, retry = false)
         } else {
-            TextView(root.context).apply {
-                setTextAppearance(R.style.MinimText)
-                text = res.getString(R.string.gemini_empty)
-                textSize = 14f
-                tag = "text:muted"
-                gravity = Gravity.CENTER
-                setPadding(dp(12), dp(28), dp(12), dp(12))
+            LinearLayout(root.context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(4), dp(22), dp(4), dp(12))
+                addView(TextView(root.context).apply {
+                    setTextAppearance(R.style.MinimText_Bold)
+                    text = res.getString(R.string.gemini_empty_title)
+                    textSize = 22f
+                    tag = "text:fg"
+                })
+                addView(TextView(root.context).apply {
+                    setTextAppearance(R.style.MinimText)
+                    text = res.getString(R.string.gemini_empty)
+                    textSize = 13f
+                    tag = "text:muted"
+                    setPadding(0, dp(6), 0, 0)
+                })
             }
         }
         placeholder = v

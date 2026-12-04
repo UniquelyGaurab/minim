@@ -2,9 +2,19 @@
 
 Every Minim release, newest first. Download any of them from the [Releases](https://github.com/UniquelyGaurab/minim/releases) page.
 
-## 7.1.0 (unreleased)
+## 7.5.0 (2026-12-04)
 
-Drift: an endless radio from your own taste, plus Smart Shuffle for playlists.
+Drift, Smart Shuffle, UI refresh across Now Playing, Lyrics, Up Next, Gemini, and Tapes.
+
+**UI & Experience**
+- **Now Playing spacing:** Balanced vertical breathing room across artwork, synced lyrics, title, controls, and bottom pills
+- **Up Next & Drift:** Added a live Drift toggle in Up Next plus a Minim Fermata footer card with Tune vibe and Refresh picks
+- **Full Screen Lyrics:** Grouped Share and Translate into a clean top-right hairline capsule
+- **Gemini Chat:** Refreshed with an editorial greeting, 2x2 prompt cards, a Now Playing mini-card, and a unified pill input bar
+- **Artist & Tapes:** Aligned Artist Like/Shuffle buttons and switched Tapes' New to You tab to horizontal shelves
+- **Stats:** Added an expandable note explaining our first full Yearly Reprised arrives in 2027 (use All time for 2026 stats)
+
+**Drift & Smart Shuffle**
 
 **Drift**
 - **One tap on Home.** The new Drift pill under Search starts an endless radio from your own listening. No song to pick first. Now Playing says "You're listening to Drift"
