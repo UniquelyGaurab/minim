@@ -16,6 +16,7 @@
 
     <!-- v4.4 volume boost: LoudnessEnhancer on the app's own audio session (normal permission, no prompt) -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- v4.9.1: saving the recap card on Android 9 only (Android 10+ needs no permission) -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"

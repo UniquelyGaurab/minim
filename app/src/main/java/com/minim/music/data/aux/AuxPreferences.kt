@@ -173,7 +173,7 @@ class AuxPreferences(context: Context) {
         private const val KEY_RECENT_LINE_IDS = "aux_recent_line_ids"
 
         const val DEFAULT_GROQ_VOICE = "troy"
-        const val DEFAULT_DEEPGRAM_VOICE = "aura-2-thalia-en"
+        const val DEFAULT_DEEPGRAM_VOICE = "aura-asteria-en"
         const val MAX_RECENT_LINES = 30
 
         val GROQ_VOICES = listOf(
@@ -186,11 +186,14 @@ class AuxPreferences(context: Context) {
         )
 
         val DEEPGRAM_VOICES = listOf(
-            "aura-2-thalia-en" to "Thalia (Warm, clear)",
-            "aura-2-apollo-en" to "Apollo (Casual, confident)",
-            "aura-2-helena-en" to "Helena (Friendly, bright)",
-            "aura-2-orpheus-en" to "Orpheus (Smooth, deep)",
-            "aura-2-luna-en" to "Luna (Natural, relaxed)"
+            "aura-asteria-en" to "Asteria · Aura-1 (Budget 2×, Warm)",
+            "aura-luna-en" to "Luna · Aura-1 (Budget 2×, Soft)",
+            "aura-orion-en" to "Orion · Aura-1 (Budget 2×, Deep)",
+            "aura-arcas-en" to "Arcas · Aura-1 (Budget 2×, Casual)",
+            "aura-2-thalia-en" to "Thalia · Aura-2 (Warm, clear)",
+            "aura-2-apollo-en" to "Apollo · Aura-2 (Casual, confident)",
+            "aura-2-helena-en" to "Helena · Aura-2 (Friendly, bright)",
+            "aura-2-orpheus-en" to "Orpheus · Aura-2 (Smooth, deep)"
         )
     }
 }

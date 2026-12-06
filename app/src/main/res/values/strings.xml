@@ -545,6 +545,32 @@ Free tier: 100 lines/day, resets daily.</string>
     <string name="set_aux_deepgram_saved">Deepgram key saved &amp; active</string>
     <string name="set_aux_deepgram_removed">Deepgram key removed</string>
     <string name="set_aux_key_need">Add a %1$s API key first to use this voice engine.</string>
+    <string name="aux_pill">Aux</string>
+    <string name="aux_tune_btn">Tune</string>
+    <string name="aux_status_drift">Riding shotgun on Drift</string>
+    <string name="aux_status_listening">Listening…</string>
+    <string name="aux_status_ready">Ready</string>
+    <string name="aux_mic_desc">Speak to Aux</string>
+    <string name="aux_send_desc">Send to Aux</string>
+    <string name="aux_input_hint">Ask Aux to play, queue, or roast…</string>
+    <string name="aux_chip_roast">Roast my queue</string>
+    <string name="aux_chip_more">More like this</string>
+    <string name="aux_chip_switch">Switch the vibe</string>
+    <string name="aux_chip_late">Late night mode</string>
+    <string name="aux_chip_drift">Start Drift</string>
+    <string name="aux_open_fallback">Hey, Aux is here. What are we listening to?</string>
+    <string name="aux_done_fallback">Done.</string>
+    <string name="aux_drift_started">Drift is live. Riding shotgun.</string>
+    <string name="aux_drift_failed">Could not start Drift right now.</string>
+    <string name="aux_steering_closer">Steering Drift closer to this vibe.</string>
+    <string name="aux_vibe_switched">Switching gears—fresh picks coming up.</string>
+    <string name="aux_late_night_on">Late night comfort mode locked in.</string>
+    <string name="aux_finding_song">Looking for %1$s…</string>
+    <string name="aux_not_found">Couldn’t find %1$s right now.</string>
+    <string name="aux_no_gemini_key">Add a free Gemini key in Settings to unlock roasts and custom vibes—voice play commands still work free.</string>
+    <string name="aux_thinking">Thinking…</string>
+    <string name="aux_gemini_failed">Gemini didn’t reply right now. Try a direct play command.</string>
+    <string name="aux_mic_unavailable">Voice input isn’t available on this phone—type your request instead.</string>
     <string name="aux_voice_preview_line">Testing, testing. Yep, I sound way better than your default phone voice.</string>
 
     <!-- Settings: Gemini -->

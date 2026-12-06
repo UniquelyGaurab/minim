@@ -6645,7 +6645,19 @@ class MainActivity : AppCompatActivity() {
     private fun observe() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { app.playbackController.uiState.collect { renderPlayback(it) } }
+                launch {
+                    app.playbackController.uiState.collect { state ->
+                        renderPlayback(state)
+                        val track = state.currentTrack
+                        val story = track != null && com.minim.music.data.stories.StoryTracks.isStory(track)
+                        auxRadioHost.onTrackChanged(
+                            track = track,
+                            isDrift = app.playbackController.driftActive.value,
+                            isStory = story
+                        )
+                        auxRadioHost.maybePrewarm(track?.id, state.durationMs - state.positionMs)
+                    }
+                }
                 launch { app.playbackController.lyricsState.collect { renderLyrics(it) } }
                 launch { app.playbackController.captionChoice.collect { renderCaptionPill(it) } }
                 launch { app.playbackController.captionsOn.collect { renderNpCc() } }
@@ -12114,6 +12126,19 @@ class MainActivity : AppCompatActivity() {
     // ==========================================================================================
 
     private lateinit var geminiChat: GeminiChatPanel
+    private val auxRadioHost by lazy {
+        com.minim.music.data.aux.AuxRadioHost(app.auxPreferences, app.auxTts)
+    }
+    private var pendingMicAction: (() -> Unit)? = null
+    private val requestMicPermissionLauncher =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                pendingMicAction?.invoke()
+            } else {
+                showNote(getString(R.string.aux_mic_unavailable))
+            }
+            pendingMicAction = null
+        }
     private val isGeminiOpen get() = ::geminiChat.isInitialized && geminiChat.isOpen
     /** 5.3.0: open, or closed but its closing animation still on screen. */
     private val isGeminiShowing get() = ::geminiChat.isInitialized && geminiChat.isShowing
@@ -12240,14 +12265,27 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupGemini() {
         geminiChat = GeminiChatPanel(findViewById(R.id.gemini_root), geminiHost)
-        findViewById<View>(R.id.home_gemini).setOnClickListener { v ->
-            haptic(v)
-            openGemini(v, null)
+        findViewById<View>(R.id.home_gemini).apply {
+            setOnClickListener { v ->
+                haptic(v)
+                openAuxConsole(null)
+            }
+            setOnLongClickListener { v ->
+                haptic(v)
+                toggleAuxMuteQuick()
+                true
+            }
         }
-        // From Now Playing the chat starts about the song that's playing (the chip can be removed)
-        findViewById<View>(R.id.np_gemini).setOnClickListener { v ->
-            haptic(v)
-            openGemini(v, app.playbackController.uiState.value.currentTrack)
+        findViewById<View>(R.id.np_gemini).apply {
+            setOnClickListener { v ->
+                haptic(v)
+                openAuxConsole(app.playbackController.uiState.value.currentTrack)
+            }
+            setOnLongClickListener { v ->
+                haptic(v)
+                toggleAuxMuteQuick()
+                true
+            }
         }
         setupAuxSettings()
         setupGeminiSettings()
@@ -12419,6 +12457,48 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------------------------------
     // V8 Aux settings + Talk-Through Onboarding
     // ------------------------------------------------------------------------------------------
+
+    private fun toggleAuxMuteQuick() {
+        val aux = app.auxPreferences
+        aux.muted = !aux.muted
+        if (aux.muted) app.auxTts.stop()
+        showNote(getString(if (aux.muted) R.string.set_aux_mute_on else R.string.set_aux_started_toast))
+        renderAuxSettings()
+    }
+
+    private fun openAuxConsole(initialSong: Track?) {
+        if (isWelcomeOpen || isSheetOpen || recapStory != null) return
+        if (currentFocus is EditText) hideKeyboard()
+        if (!app.auxPreferences.onboarded) {
+            showAuxOnboardingSheet()
+            return
+        }
+        var console: AuxConsoleController? = null
+        openSheet { box ->
+            val view = layoutInflater.inflate(R.layout.view_aux_console, box, false)
+            box.addView(view)
+            console = AuxConsoleController(
+                context = this,
+                app = app,
+                scope = lifecycleScope,
+                actions = geminiActions,
+                rootView = view,
+                onOpenTuneAux = {
+                    openSettings(null)
+                    findViewById<View>(R.id.set_aux_body)?.visibility = View.VISIBLE
+                },
+                onRequestMicPermission = { onGranted ->
+                    pendingMicAction = onGranted
+                    requestMicPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                },
+                onCloseSheet = {
+                    console?.release()
+                    closeSheet()
+                },
+                onShowNote = { msg -> showNote(msg) }
+            ).also { it.bind(initialSong) }
+        }
+    }
 
     private fun setupAuxSettings() {
         findViewById<View>(R.id.set_aux_expand_row).setOnClickListener { v ->

@@ -198,7 +198,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:tag="text:fg"
-            android:text="@string/gemini_pill"
+            android:text="@string/aux_pill"
             android:textSize="13sp" />
     </LinearLayout>
 
