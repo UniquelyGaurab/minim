@@ -515,6 +515,36 @@
     <string name="aux_onboard_gemini_sub">Voice commands, Drift commentary, and 600 lines work completely free without a key.</string>
     <string name="aux_onboard_pass">Pass the Aux</string>
     <string name="aux_onboard_pass_line">Alright, we’re live. Let’s roll.</string>
+    <string name="set_aux_fold_title">Tune Aux</string>
+    <string name="set_aux_provider">Voice engine</string>
+    <string name="set_aux_provider_system">System (Offline)</string>
+    <string name="set_aux_provider_groq">Groq Orpheus</string>
+    <string name="set_aux_provider_deepgram">Deepgram Aura</string>
+    <string name="set_aux_provider_system_sub">Built-in Android voice · Works offline, 0 setup</string>
+    <string name="set_aux_provider_groq_sub">100 free lines/day (resets daily) · No card needed</string>
+    <string name="set_aux_provider_deepgram_sub">$200 free credit (never expires, ~66K lines) · No card needed</string>
+    <string name="set_aux_keys">Cloud voice keys</string>
+    <string name="set_aux_keys_none">None saved</string>
+    <string name="set_aux_keys_count">%1$d saved</string>
+    <string name="set_aux_keys_sub">Optional free API keys for natural voices. Keys are encrypted on this phone and fall back to System TTS if offline or limited.</string>
+    <string name="set_aux_groq_title">Groq Orpheus API key</string>
+    <string name="set_aux_groq_how">1. Tap Get Groq key below and sign in free (no card).
+2. Open API Keys → Create API Key.
+3. Copy the gsk_... key and paste it here.
+Free tier: 100 lines/day, resets daily.</string>
+    <string name="set_aux_groq_get">Get Groq key (console.groq.com)</string>
+    <string name="set_aux_groq_hint">Paste gsk_... key</string>
+    <string name="set_aux_groq_saved">Groq key saved &amp; active</string>
+    <string name="set_aux_groq_removed">Groq key removed</string>
+    <string name="set_aux_deepgram_title">Deepgram Aura API key</string>
+    <string name="set_aux_deepgram_how">1. Tap Get Deepgram key below and sign up free (no card).
+2. You get $200 free credit (~66,000+ lines, never expires).
+3. Go to API Keys → Create a New API Key and paste it here.</string>
+    <string name="set_aux_deepgram_get">Get Deepgram key (console.deepgram.com)</string>
+    <string name="set_aux_deepgram_hint">Paste Deepgram API key</string>
+    <string name="set_aux_deepgram_saved">Deepgram key saved &amp; active</string>
+    <string name="set_aux_deepgram_removed">Deepgram key removed</string>
+    <string name="set_aux_key_need">Add a %1$s API key first to use this voice engine.</string>
     <string name="aux_voice_preview_line">Testing, testing. Yep, I sound way better than your default phone voice.</string>
 
     <!-- Settings: Gemini -->

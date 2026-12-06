@@ -9,23 +9,25 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import com.minim.music.playback.TrackFadeController
+import okhttp3.OkHttpClient
 import java.util.Locale
 import java.util.UUID
 
 /**
  * V8 Aux Voice Engine:
- * - Uses Android's built-in TextToSpeech (0 MB bloat).
- * - Picks a natural en-IN `*-network` voice by default, falling back cleanly to `*-local`.
- * - Tunes pitch (0.95f) and speech rate (1.06f) for natural cadence.
+ * - Routes to Groq Orpheus or Deepgram Aura-2 when selected + BYOK key is saved.
+ * - Falls back automatically to Android's built-in TextToSpeech (en-IN `*-network` -> `*-local`).
  * - Ducks playback internally via [TrackFadeController.setAuxDuck] (works on speaker, headset & BT car).
  */
 class AuxTtsManager(
     context: Context,
-    private val prefs: AuxPreferences
+    private val prefs: AuxPreferences,
+    okHttpClient: OkHttpClient? = null
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val cloudTts = okHttpClient?.let { AuxCloudTts(appContext, it) }
 
     private var tts: TextToSpeech? = null
     @Volatile private var ready = false
@@ -57,7 +59,7 @@ class AuxTtsManager(
                 configureDefaults()
                 pendingSpeech?.let { pending ->
                     pendingSpeech = null
-                    speak(pending.text, pending.overrideVoiceName, pending.onStart, pending.onDone)
+                    speakSystem(pending.text, pending.overrideVoiceName, pending.onStart, pending.onDone)
                 }
             } else {
                 TrackFadeController.active?.setAuxDuck(false)
@@ -100,6 +102,73 @@ class AuxTtsManager(
             return
         }
 
+        // Route to Cloud TTS (Groq / Deepgram) when active & not previewing a specific System voice
+        if (overrideVoiceName == null && cloudTts != null) {
+            val provider = prefs.voiceProvider
+            val key = when (provider) {
+                AuxPreferences.VoiceProvider.GROQ -> prefs.groqApiKey()
+                AuxPreferences.VoiceProvider.DEEPGRAM -> prefs.deepgramApiKey()
+                AuxPreferences.VoiceProvider.SYSTEM -> null
+            }
+            val voice = when (provider) {
+                AuxPreferences.VoiceProvider.GROQ -> prefs.groqVoice
+                AuxPreferences.VoiceProvider.DEEPGRAM -> prefs.deepgramVoice
+                AuxPreferences.VoiceProvider.SYSTEM -> ""
+            }
+            if (provider != AuxPreferences.VoiceProvider.SYSTEM && !key.isNullOrBlank()) {
+                cloudTts.speak(
+                    provider = provider,
+                    apiKey = key,
+                    voice = voice,
+                    text = clean,
+                    onStart = {
+                        speaking = true
+                        onStart?.invoke()
+                    },
+                    onDone = {
+                        speaking = false
+                        onDone?.invoke()
+                    },
+                    onFallback = {
+                        speakSystem(clean, null, onStart, onDone)
+                    }
+                )
+                return
+            }
+        }
+
+        speakSystem(clean, overrideVoiceName, onStart, onDone)
+    }
+
+    fun previewCloudVoice(
+        provider: AuxPreferences.VoiceProvider,
+        voiceId: String,
+        text: String
+    ): Boolean {
+        val ct = cloudTts ?: return false
+        val key = when (provider) {
+            AuxPreferences.VoiceProvider.GROQ -> prefs.groqApiKey()
+            AuxPreferences.VoiceProvider.DEEPGRAM -> prefs.deepgramApiKey()
+            AuxPreferences.VoiceProvider.SYSTEM -> null
+        } ?: return false
+        ct.speak(
+            provider = provider,
+            apiKey = key,
+            voice = voiceId,
+            text = text,
+            onStart = { speaking = true },
+            onDone = { speaking = false },
+            onFallback = { speakSystem(text, null, null, null) }
+        )
+        return true
+    }
+
+    private fun speakSystem(
+        clean: String,
+        overrideVoiceName: String?,
+        onStart: (() -> Unit)?,
+        onDone: (() -> Unit)?
+    ) {
         val engine = tts
         if (engine == null || !ready) {
             pendingSpeech = PendingSpeech(clean, overrideVoiceName, onStart, onDone)
@@ -164,10 +233,11 @@ class AuxTtsManager(
         onDone?.let { mainHandler.post(it) }
     }
 
-    /** Tap-to-Hush: stops TTS immediately and restores playback volume. */
+    /** Tap-to-Hush: stops both Cloud & System TTS immediately and restores playback volume. */
     fun stop() {
         pendingSpeech = null
         speaking = false
+        cloudTts?.stop()
         try {
             tts?.stop()
         } catch (_: Throwable) {
@@ -243,6 +313,7 @@ class AuxTtsManager(
 
     fun release() {
         stop()
+        cloudTts?.release()
         try {
             tts?.shutdown()
         } catch (_: Throwable) {

@@ -12421,6 +12421,22 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------------------------------
 
     private fun setupAuxSettings() {
+        findViewById<View>(R.id.set_aux_expand_row).setOnClickListener { v ->
+            haptic(v)
+            val body = findViewById<View>(R.id.set_aux_body)
+            val chev = findViewById<View>(R.id.set_aux_expand_chev)
+            val show = body.visibility != View.VISIBLE
+            body.visibility = if (show) View.VISIBLE else View.GONE
+            chev.animate().rotation(if (show) 180f else 0f).setDuration(180).start()
+        }
+        findViewById<View>(R.id.set_aux_provider_row).setOnClickListener { v ->
+            haptic(v)
+            showAuxProviderSheet()
+        }
+        findViewById<View>(R.id.set_aux_keys_row).setOnClickListener { v ->
+            haptic(v)
+            showAuxKeysHubSheet()
+        }
         findViewById<View>(R.id.set_aux_freq_row).setOnClickListener { v ->
             haptic(v)
             showAuxFrequencySheet()
@@ -12468,6 +12484,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderAuxSettings() {
         val aux = app.auxPreferences
+        val providerLabel = when (aux.voiceProvider) {
+            com.minim.music.data.aux.AuxPreferences.VoiceProvider.SYSTEM -> getString(R.string.set_aux_provider_system)
+            com.minim.music.data.aux.AuxPreferences.VoiceProvider.GROQ -> getString(R.string.set_aux_provider_groq)
+            com.minim.music.data.aux.AuxPreferences.VoiceProvider.DEEPGRAM -> getString(R.string.set_aux_provider_deepgram)
+        }
         val freqLabel = when (aux.speakFrequency) {
             com.minim.music.data.aux.AuxPreferences.SpeakFrequency.EVERY_SONG -> getString(R.string.set_aux_freq_every)
             com.minim.music.data.aux.AuxPreferences.SpeakFrequency.OCCASIONAL -> getString(R.string.set_aux_freq_occasional)
@@ -12476,11 +12497,22 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.set_aux_status_hint).text = when {
             !aux.enabled -> getString(R.string.set_aux_status_off)
             aux.muted -> getString(R.string.set_aux_status_muted)
-            else -> getString(R.string.set_aux_status_on, freqLabel)
+            else -> getString(R.string.set_aux_status_on, providerLabel)
         }
+        findViewById<TextView>(R.id.set_aux_provider_pick).text = providerLabel
         findViewById<TextView>(R.id.set_aux_freq_pick).text = freqLabel
-        findViewById<TextView>(R.id.set_aux_voice_pick).text =
-            aux.voiceName?.let { formatAuxVoiceLabel(it) } ?: getString(R.string.set_aux_voice_auto)
+        findViewById<TextView>(R.id.set_aux_voice_pick).text = when (aux.voiceProvider) {
+            com.minim.music.data.aux.AuxPreferences.VoiceProvider.GROQ ->
+                com.minim.music.data.aux.AuxPreferences.GROQ_VOICES.firstOrNull { it.first == aux.groqVoice }?.second ?: aux.groqVoice
+            com.minim.music.data.aux.AuxPreferences.VoiceProvider.DEEPGRAM ->
+                com.minim.music.data.aux.AuxPreferences.DEEPGRAM_VOICES.firstOrNull { it.first == aux.deepgramVoice }?.second ?: aux.deepgramVoice
+            com.minim.music.data.aux.AuxPreferences.VoiceProvider.SYSTEM ->
+                aux.voiceName?.let { formatAuxVoiceLabel(it) } ?: getString(R.string.set_aux_voice_auto)
+        }
+        val keyCount = (if (aux.hasGroqApiKey) 1 else 0) + (if (aux.hasDeepgramApiKey) 1 else 0)
+        findViewById<TextView>(R.id.set_aux_keys_pick).text =
+            if (keyCount == 0) getString(R.string.set_aux_keys_none)
+            else getString(R.string.set_aux_keys_count, keyCount)
         findViewById<TextView>(R.id.set_aux_mute_pick).text =
             getString(if (aux.muted) R.string.set_aux_mute_on else R.string.set_aux_mute_off)
         findViewById<TextView>(R.id.set_aux_vibe_pick).text = driftDialLabel()
@@ -12516,6 +12548,137 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showAuxProviderSheet() {
+        val aux = app.auxPreferences
+        val current = aux.voiceProvider
+        openSheet { box ->
+            sheetHeading(box, getString(R.string.set_aux_provider), getString(R.string.set_aux_keys_sub), wrapSub = true)
+            sheetAction(
+                box, R.drawable.ic_play, getString(R.string.set_aux_provider_system),
+                subtitle = getString(R.string.set_aux_provider_system_sub),
+                trailingIcon = if (current == com.minim.music.data.aux.AuxPreferences.VoiceProvider.SYSTEM) R.drawable.ic_check else null
+            ) {
+                aux.voiceProvider = com.minim.music.data.aux.AuxPreferences.VoiceProvider.SYSTEM
+                renderAuxSettings()
+                closeSheet()
+            }
+            sheetAction(
+                box, R.drawable.ic_sparkle, getString(R.string.set_aux_provider_groq),
+                subtitle = getString(R.string.set_aux_provider_groq_sub),
+                trailingIcon = if (current == com.minim.music.data.aux.AuxPreferences.VoiceProvider.GROQ) R.drawable.ic_check else null
+            ) {
+                if (!aux.hasGroqApiKey) {
+                    showNote(getString(R.string.set_aux_key_need, getString(R.string.set_aux_provider_groq)))
+                    showAuxCloudKeySheet(com.minim.music.data.aux.AuxPreferences.VoiceProvider.GROQ)
+                } else {
+                    aux.voiceProvider = com.minim.music.data.aux.AuxPreferences.VoiceProvider.GROQ
+                    renderAuxSettings()
+                    closeSheet()
+                }
+            }
+            sheetAction(
+                box, R.drawable.ic_sparkle, getString(R.string.set_aux_provider_deepgram),
+                subtitle = getString(R.string.set_aux_provider_deepgram_sub),
+                trailingIcon = if (current == com.minim.music.data.aux.AuxPreferences.VoiceProvider.DEEPGRAM) R.drawable.ic_check else null
+            ) {
+                if (!aux.hasDeepgramApiKey) {
+                    showNote(getString(R.string.set_aux_key_need, getString(R.string.set_aux_provider_deepgram)))
+                    showAuxCloudKeySheet(com.minim.music.data.aux.AuxPreferences.VoiceProvider.DEEPGRAM)
+                } else {
+                    aux.voiceProvider = com.minim.music.data.aux.AuxPreferences.VoiceProvider.DEEPGRAM
+                    renderAuxSettings()
+                    closeSheet()
+                }
+            }
+        }
+    }
+
+    private fun showAuxKeysHubSheet() {
+        val aux = app.auxPreferences
+        openSheet { box ->
+            sheetHeading(box, getString(R.string.set_aux_keys), getString(R.string.set_aux_keys_sub), wrapSub = true)
+            val groqKey = if (aux.hasGroqApiKey) aux.groqApiKey() else null
+            sheetAction(
+                box, R.drawable.ic_sparkle, getString(R.string.set_aux_provider_groq),
+                subtitle = if (groqKey != null) getString(R.string.set_gemini_key_set, com.minim.music.data.ai.GeminiSettings.masked(groqKey)) else getString(R.string.set_aux_provider_groq_sub),
+                trailing = getString(if (groqKey != null) R.string.set_gemini_key_change else R.string.set_gemini_key_add)
+            ) {
+                showAuxCloudKeySheet(com.minim.music.data.aux.AuxPreferences.VoiceProvider.GROQ)
+            }
+            if (groqKey != null) {
+                sheetAction(box, R.drawable.ic_close, "${getString(R.string.set_gemini_key_remove)} Groq key") {
+                    aux.clearGroqApiKey()
+                    renderAuxSettings()
+                    showNote(getString(R.string.set_aux_groq_removed))
+                    closeSheet()
+                }
+            }
+            val dgKey = if (aux.hasDeepgramApiKey) aux.deepgramApiKey() else null
+            sheetAction(
+                box, R.drawable.ic_sparkle, getString(R.string.set_aux_provider_deepgram),
+                subtitle = if (dgKey != null) getString(R.string.set_gemini_key_set, com.minim.music.data.ai.GeminiSettings.masked(dgKey)) else getString(R.string.set_aux_provider_deepgram_sub),
+                trailing = getString(if (dgKey != null) R.string.set_gemini_key_change else R.string.set_gemini_key_add)
+            ) {
+                showAuxCloudKeySheet(com.minim.music.data.aux.AuxPreferences.VoiceProvider.DEEPGRAM)
+            }
+            if (dgKey != null) {
+                sheetAction(box, R.drawable.ic_close, "${getString(R.string.set_gemini_key_remove)} Deepgram key") {
+                    aux.clearDeepgramApiKey()
+                    renderAuxSettings()
+                    showNote(getString(R.string.set_aux_deepgram_removed))
+                    closeSheet()
+                }
+            }
+        }
+    }
+
+    private fun showAuxCloudKeySheet(provider: com.minim.music.data.aux.AuxPreferences.VoiceProvider) {
+        val isGroq = provider == com.minim.music.data.aux.AuxPreferences.VoiceProvider.GROQ
+        val title = getString(if (isGroq) R.string.set_aux_groq_title else R.string.set_aux_deepgram_title)
+        val how = getString(if (isGroq) R.string.set_aux_groq_how else R.string.set_aux_deepgram_how)
+        val getLabel = getString(if (isGroq) R.string.set_aux_groq_get else R.string.set_aux_deepgram_get)
+        val url = if (isGroq) "https://console.groq.com/keys" else "https://console.deepgram.com/"
+        val hintRes = if (isGroq) R.string.set_aux_groq_hint else R.string.set_aux_deepgram_hint
+        val savedRes = if (isGroq) R.string.set_aux_groq_saved else R.string.set_aux_deepgram_saved
+
+        openSheet { box ->
+            sheetHeading(box, title, how, wrapSub = true)
+            sheetAction(box, R.drawable.ic_open_link, getLabel, outlined = true) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (_: Exception) {
+                }
+            }
+            val v = layoutInflater.inflate(R.layout.sheet_create_playlist, box, false)
+            (v.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = dp(14f).toInt()
+            val input = v.findViewById<EditText>(R.id.sheet_name_input)
+            val save = v.findViewById<TextView>(R.id.sheet_create)
+            input.setHint(hintRes)
+            input.inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            input.filters = arrayOf(android.text.InputFilter.LengthFilter(200))
+            input.isSaveEnabled = false
+            input.typeface = android.graphics.Typeface.MONOSPACE
+            save.setText(R.string.set_gemini_key_save)
+            save.setOnClickListener {
+                val raw = input.text?.toString()?.trim().orEmpty()
+                if (raw.isEmpty()) return@setOnClickListener
+                val aux = app.auxPreferences
+                val ok = if (isGroq) aux.saveGroqApiKey(raw) else aux.saveDeepgramApiKey(raw)
+                if (ok) {
+                    aux.voiceProvider = provider
+                    renderAuxSettings()
+                    showNote(getString(savedRes))
+                    closeSheet()
+                } else {
+                    showNote(getString(R.string.set_gemini_key_failed))
+                }
+            }
+            box.addView(v)
+        }
+    }
+
     private fun showAuxFrequencySheet() {
         val aux = app.auxPreferences
         val current = aux.speakFrequency
@@ -12541,6 +12704,50 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAuxVoiceSheet() {
         val aux = app.auxPreferences
+        when (aux.voiceProvider) {
+            com.minim.music.data.aux.AuxPreferences.VoiceProvider.GROQ -> {
+                openSheet { box ->
+                    sheetHeading(box, getString(R.string.set_aux_provider_groq), getString(R.string.set_aux_provider_groq_sub), wrapSub = true)
+                    for ((id, label) in com.minim.music.data.aux.AuxPreferences.GROQ_VOICES) {
+                        sheetAction(
+                            box, R.drawable.ic_play, label,
+                            trailingIcon = if (aux.groqVoice == id) R.drawable.ic_check else null
+                        ) {
+                            aux.groqVoice = id
+                            app.auxTts.previewCloudVoice(
+                                com.minim.music.data.aux.AuxPreferences.VoiceProvider.GROQ,
+                                id,
+                                getString(R.string.aux_voice_preview_line)
+                            )
+                            renderAuxSettings()
+                        }
+                    }
+                }
+                return
+            }
+            com.minim.music.data.aux.AuxPreferences.VoiceProvider.DEEPGRAM -> {
+                openSheet { box ->
+                    sheetHeading(box, getString(R.string.set_aux_provider_deepgram), getString(R.string.set_aux_provider_deepgram_sub), wrapSub = true)
+                    for ((id, label) in com.minim.music.data.aux.AuxPreferences.DEEPGRAM_VOICES) {
+                        sheetAction(
+                            box, R.drawable.ic_play, label,
+                            trailingIcon = if (aux.deepgramVoice == id) R.drawable.ic_check else null
+                        ) {
+                            aux.deepgramVoice = id
+                            app.auxTts.previewCloudVoice(
+                                com.minim.music.data.aux.AuxPreferences.VoiceProvider.DEEPGRAM,
+                                id,
+                                getString(R.string.aux_voice_preview_line)
+                            )
+                            renderAuxSettings()
+                        }
+                    }
+                }
+                return
+            }
+            com.minim.music.data.aux.AuxPreferences.VoiceProvider.SYSTEM -> Unit
+        }
+
         app.auxTts.init {
             if (sheetClosing) return@init
             val voices = app.auxTts.availableVoices().take(12)
@@ -12637,6 +12844,15 @@ class MainActivity : AppCompatActivity() {
 
             app.auxTts.init {
                 if (!sheetClosing) populateVoices()
+            }
+
+            sheetAction(
+                box,
+                R.drawable.ic_sparkle,
+                getString(R.string.set_aux_keys),
+                subtitle = getString(R.string.set_aux_provider_deepgram_sub)
+            ) {
+                showAuxKeysHubSheet()
             }
 
             val hasKey = app.geminiSettings.hasApiKey

@@ -1,5 +1,6 @@
 package com.minim.music.ui
 
+import android.os.Looper
 import android.view.View
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
@@ -12,7 +13,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import android.os.Looper
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
@@ -34,11 +34,16 @@ class AuxSettingsTest {
     }
 
     @Test
-    fun auxPreferencesPersistFrequencyAndAntiRepeat() {
+    fun auxPreferencesPersistFrequencyProviderAndAntiRepeat() {
         val app = ApplicationProvider.getApplicationContext<MinimApp>()
         val prefs = AuxPreferences(app)
         prefs.speakFrequency = AuxPreferences.SpeakFrequency.EVERY_SONG
         assertEquals(AuxPreferences.SpeakFrequency.EVERY_SONG, prefs.speakFrequency)
+
+        prefs.voiceProvider = AuxPreferences.VoiceProvider.DEEPGRAM
+        assertEquals(AuxPreferences.VoiceProvider.DEEPGRAM, prefs.voiceProvider)
+        prefs.deepgramVoice = "aura-2-apollo-en"
+        assertEquals("aura-2-apollo-en", prefs.deepgramVoice)
 
         prefs.muted = true
         assertTrue(prefs.muted)
@@ -53,10 +58,16 @@ class AuxSettingsTest {
     }
 
     @Test
-    fun auxSettingsSectionRendersAndTogglesStopStartAndMute() {
+    fun auxSettingsStartFoldedAndExpandToToggleControls() {
         val a = openSettings()
         val app = a.application as MinimApp
         assertEquals("Aux", a.findViewById<TextView>(R.id.set_aux_header).text.toString())
+
+        val body = a.findViewById<View>(R.id.set_aux_body)
+        assertEquals(View.GONE, body.visibility)
+
+        a.findViewById<View>(R.id.set_aux_expand_row).performClick()
+        assertEquals(View.VISIBLE, body.visibility)
 
         val powerBtn = a.findViewById<TextView>(R.id.set_aux_power_btn)
         assertEquals("Stop Aux", powerBtn.text.toString())
@@ -73,6 +84,7 @@ class AuxSettingsTest {
         assertEquals("Muted", a.findViewById<TextView>(R.id.set_aux_mute_pick).text.toString())
 
         a.findViewById<View>(R.id.set_aux_freq_row).performClick()
+        a.findViewById<View>(R.id.set_aux_keys_row).performClick()
         a.findViewById<View>(R.id.set_aux_setup_btn).performClick()
     }
 }

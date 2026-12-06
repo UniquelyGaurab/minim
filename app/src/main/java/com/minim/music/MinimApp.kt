@@ -265,7 +265,6 @@ open class MinimApp : Application(), com.minim.fermata.android.FermataHolder {
 
         preferences = AppPreferences(this)
         auxPreferences = com.minim.music.data.aux.AuxPreferences(this)
-        auxTts = com.minim.music.data.aux.AuxTtsManager(this, auxPreferences)
         // v4.7: first launch or not is decided before anything saves a setting
         preferences.resolveWelcome(this)
         preferences.applySavedTheme()
@@ -278,6 +277,7 @@ open class MinimApp : Application(), com.minim.fermata.android.FermataHolder {
             .followRedirects(true)
             .build()
 
+        auxTts = com.minim.music.data.aux.AuxTtsManager(this, auxPreferences, okHttpClient)
         database = LibraryDatabase(this)
         // 5.10.1: no more Google sign-in or cloud sync; forget a 5.x sign-in quietly (local only)
         try {
