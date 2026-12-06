@@ -12592,8 +12592,7 @@ class MainActivity : AppCompatActivity() {
                 wrapSub = true
             )
             val voiceHeader = TextView(this).apply {
-                text = "${getString(R.string.aux_onboard_voice_pick)}
-${getString(R.string.aux_onboard_voice_note)}"
+                text = "${getString(R.string.aux_onboard_voice_pick)}\n${getString(R.string.aux_onboard_voice_note)}"
                 textSize = 12f
                 setPadding(dp(4f).toInt(), dp(4f).toInt(), dp(4f).toInt(), dp(8f).toInt())
                 tag = "text:muted"
