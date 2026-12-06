@@ -1,0 +1,68 @@
+package com.minim.music.ui
+
+import android.view.View
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import com.minim.music.MinimApp
+import com.minim.music.R
+import com.minim.music.data.aux.AuxPreferences
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class AuxSettingsTest {
+
+    private fun openSettings(): MainActivity {
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        a.findViewById<View>(R.id.top_avatar).performClick()
+        return a
+    }
+
+    @Test
+    fun auxPreferencesPersistFrequencyAndAntiRepeat() {
+        val app = ApplicationProvider.getApplicationContext<MinimApp>()
+        val prefs = AuxPreferences(app)
+        prefs.speakFrequency = AuxPreferences.SpeakFrequency.EVERY_SONG
+        assertEquals(AuxPreferences.SpeakFrequency.EVERY_SONG, prefs.speakFrequency)
+
+        prefs.muted = true
+        assertTrue(prefs.muted)
+        prefs.muted = false
+        assertFalse(prefs.muted)
+
+        repeat(35) { i -> prefs.recordLineId("general_transitions:$i") }
+        val recent = prefs.recentLineIds()
+        assertEquals(AuxPreferences.MAX_RECENT_LINES, recent.size)
+        assertFalse(recent.contains("general_transitions:0"))
+        assertTrue(recent.contains("general_transitions:34"))
+    }
+
+    @Test
+    fun auxSettingsSectionRendersAndTogglesStopStartAndMute() {
+        val a = openSettings()
+        val app = a.application as MinimApp
+        assertEquals("Aux", a.findViewById<TextView>(R.id.set_aux_header).text.toString())
+
+        val powerBtn = a.findViewById<TextView>(R.id.set_aux_power_btn)
+        assertEquals("Stop Aux", powerBtn.text.toString())
+        powerBtn.performClick()
+        assertFalse(app.auxPreferences.enabled)
+        assertEquals("Start Aux", powerBtn.text.toString())
+
+        powerBtn.performClick()
+        assertTrue(app.auxPreferences.enabled)
+        assertEquals("Stop Aux", powerBtn.text.toString())
+
+        a.findViewById<View>(R.id.set_aux_mute_row).performClick()
+        assertTrue(app.auxPreferences.muted)
+        assertEquals("Muted", a.findViewById<TextView>(R.id.set_aux_mute_pick).text.toString())
+
+        a.findViewById<View>(R.id.set_aux_freq_row).performClick()
+        a.findViewById<View>(R.id.set_aux_setup_btn).performClick()
+    }
+}

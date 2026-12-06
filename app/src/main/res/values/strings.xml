@@ -482,6 +482,41 @@
     <string name="list_from">from</string>
     <string name="list_from_desc">from %1$s, %2$s</string>
     <string name="gemini_err_action_retry">Try again</string>
+    <!-- Settings: Aux -->
+    <string name="set_aux">Aux</string>
+    <string name="set_aux_status_on">Active · %1$s</string>
+    <string name="set_aux_status_muted">Muted (Shut up mode)</string>
+    <string name="set_aux_status_off">Stopped</string>
+    <string name="set_aux_freq">Speak frequency</string>
+    <string name="set_aux_freq_every">After every song</string>
+    <string name="set_aux_freq_occasional">Occasionally</string>
+    <string name="set_aux_freq_occasional_sub">Occasionally (every 3–5 songs)</string>
+    <string name="set_aux_freq_off">Off</string>
+    <string name="set_aux_voice">Voice</string>
+    <string name="set_aux_voice_auto">Auto (en-IN)</string>
+    <string name="set_aux_voice_network">Natural · %1$s</string>
+    <string name="set_aux_voice_local">Offline · %1$s</string>
+    <string name="set_aux_voice_none">No extra English voices found yet. Using your phone default.</string>
+    <string name="set_aux_mute">Shut up mode</string>
+    <string name="set_aux_mute_on">Muted</string>
+    <string name="set_aux_mute_off">Off</string>
+    <string name="set_aux_vibe">Drift vibe</string>
+    <string name="set_aux_stop">Stop Aux</string>
+    <string name="set_aux_start">Start Aux</string>
+    <string name="set_aux_setup">Talk-through setup</string>
+    <string name="set_aux_stopped_toast">Aux stopped</string>
+    <string name="set_aux_started_toast">Aux is live</string>
+    <string name="aux_onboard_title">Meet Aux</string>
+    <string name="aux_onboard_welcome">Hey, I’m Aux. Think of me as your co-pilot—I steer Drift, queue your requests, and occasionally judge your 3 AM music choices.</string>
+    <string name="aux_onboard_voice_note">Uses Google’s natural voices when online and automatically falls back to offline voices if your network drops.</string>
+    <string name="aux_onboard_voice_pick">Tap a voice to preview</string>
+    <string name="aux_onboard_gemini_add">Optional AI brain: Add free Gemini key</string>
+    <string name="aux_onboard_gemini_set">AI brain ready (Gemini key saved)</string>
+    <string name="aux_onboard_gemini_sub">Voice commands, Drift commentary, and 600 lines work 100% free without a key.</string>
+    <string name="aux_onboard_pass">Pass the Aux</string>
+    <string name="aux_onboard_pass_line">Alright, we’re live. Let’s roll.</string>
+    <string name="aux_voice_preview_line">Testing, testing. Yep, I sound way better than your default phone voice.</string>
+
     <!-- Settings: Gemini -->
     <string name="set_gemini">Gemini</string>
     <string name="set_gemini_model">Model</string>

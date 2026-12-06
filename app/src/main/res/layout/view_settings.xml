@@ -638,6 +638,219 @@
             </com.minim.music.ui.SegmentRow>
         </LinearLayout>
 
+        <!-- Aux: voice, speak frequency, vibe, stop/start, talk-through setup -->
+        <LinearLayout
+            android:id="@+id/settings_group_aux"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="48dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/set_aux_header"
+                style="@style/MinimSet.Group"
+                android:accessibilityHeading="true"
+                android:text="@string/set_aux" />
+
+            <TextView
+                android:id="@+id/set_aux_status_hint"
+                style="@style/MinimSet.Hint"
+                android:layout_width="match_parent"
+                android:layout_marginTop="4dp" />
+
+            <LinearLayout
+                android:id="@+id/set_aux_freq_row"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/shape_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingEnd="14dp"
+                android:tag="fill:soft">
+
+                <TextView
+                    style="@style/MinimText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:importantForAccessibility="no"
+                    android:tag="text:fg"
+                    android:text="@string/set_aux_freq" />
+
+                <TextView
+                    android:id="@+id/set_aux_freq_pick"
+                    style="@style/MinimText.Semi"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:gravity="end"
+                    android:importantForAccessibility="no"
+                    android:singleLine="true"
+                    android:tag="text:fg"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginStart="6dp"
+                    android:importantForAccessibility="no"
+                    android:rotation="-90"
+                    android:src="@drawable/ic_chevron_down"
+                    android:tag="tint:muted" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/set_aux_voice_row"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/shape_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingEnd="14dp"
+                android:tag="fill:soft">
+
+                <TextView
+                    style="@style/MinimText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:importantForAccessibility="no"
+                    android:tag="text:fg"
+                    android:text="@string/set_aux_voice" />
+
+                <TextView
+                    android:id="@+id/set_aux_voice_pick"
+                    style="@style/MinimText.Semi"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:gravity="end"
+                    android:importantForAccessibility="no"
+                    android:singleLine="true"
+                    android:tag="text:fg"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginStart="6dp"
+                    android:importantForAccessibility="no"
+                    android:rotation="-90"
+                    android:src="@drawable/ic_chevron_down"
+                    android:tag="tint:muted" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/set_aux_mute_row"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/shape_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:tag="fill:soft">
+
+                <TextView
+                    style="@style/MinimText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:importantForAccessibility="no"
+                    android:tag="text:fg"
+                    android:text="@string/set_aux_mute" />
+
+                <TextView
+                    android:id="@+id/set_aux_mute_pick"
+                    style="@style/MinimText.Semi"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_weight="1"
+                    android:gravity="end"
+                    android:importantForAccessibility="no"
+                    android:singleLine="true"
+                    android:tag="text:fg"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/set_aux_vibe_row"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/shape_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingEnd="14dp"
+                android:tag="fill:soft">
+
+                <TextView
+                    style="@style/MinimText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:importantForAccessibility="no"
+                    android:tag="text:fg"
+                    android:text="@string/set_aux_vibe" />
+
+                <TextView
+                    android:id="@+id/set_aux_vibe_pick"
+                    style="@style/MinimText.Semi"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_weight="1"
+                    android:gravity="end"
+                    android:importantForAccessibility="no"
+                    android:singleLine="true"
+                    android:tag="text:fg"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginStart="6dp"
+                    android:importantForAccessibility="no"
+                    android:rotation="-90"
+                    android:src="@drawable/ic_chevron_down"
+                    android:tag="tint:muted" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/set_aux_power_btn"
+                    style="@style/MinimSet.Action"
+                    android:layout_marginEnd="8dp"
+                    android:text="@string/set_aux_stop" />
+
+                <TextView
+                    android:id="@+id/set_aux_setup_btn"
+                    style="@style/MinimSet.Action"
+                    android:text="@string/set_aux_setup" />
+            </LinearLayout>
+
+        </LinearLayout>
+
         <!-- Gemini: model (opens the picker sheet) and your own key (5.10.1: needed for every Gemini feature) -->
         <LinearLayout
             android:id="@+id/settings_group_gemini"

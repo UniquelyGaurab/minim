@@ -6587,6 +6587,7 @@ class MainActivity : AppCompatActivity() {
         sel(R.id.set_haptics_on, p.hapticsEnabled)
         sel(R.id.set_haptics_off, !p.hapticsEnabled)
         renderLyricsOffset()
+        renderAuxSettings()
         renderGeminiSettings()
         Painter.paint(screenSettings, pal)
     }
@@ -12248,6 +12249,7 @@ class MainActivity : AppCompatActivity() {
             haptic(v)
             openGemini(v, app.playbackController.uiState.value.currentTrack)
         }
+        setupAuxSettings()
         setupGeminiSettings()
         ViewCompat.requestApplyInsets(root)
     }
@@ -12413,6 +12415,257 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------------------------------
     // Settings -> Gemini: the model dropdown and your own Google AI Studio key
     // ------------------------------------------------------------------------------------------
+
+    // ------------------------------------------------------------------------------------------
+    // V8 Aux settings + Talk-Through Onboarding
+    // ------------------------------------------------------------------------------------------
+
+    private fun setupAuxSettings() {
+        findViewById<View>(R.id.set_aux_freq_row).setOnClickListener { v ->
+            haptic(v)
+            showAuxFrequencySheet()
+        }
+        findViewById<View>(R.id.set_aux_voice_row).setOnClickListener { v ->
+            haptic(v)
+            showAuxVoiceSheet()
+        }
+        findViewById<View>(R.id.set_aux_mute_row).setOnClickListener { v ->
+            haptic(v)
+            val aux = app.auxPreferences
+            aux.muted = !aux.muted
+            if (aux.muted) app.auxTts.stop()
+            renderAuxSettings()
+        }
+        findViewById<View>(R.id.set_aux_vibe_row).setOnClickListener { v ->
+            haptic(v)
+            showDriftSheet()
+        }
+        findViewById<View>(R.id.set_aux_power_btn).setOnClickListener { v ->
+            haptic(v)
+            val aux = app.auxPreferences
+            if (aux.enabled) {
+                aux.enabled = false
+                if (!aux.muted) {
+                    speakAuxBucketLine(com.minim.music.data.aux.AuxBucket.SIGN_OFF)
+                } else {
+                    app.auxTts.stop()
+                }
+                showNote(getString(R.string.set_aux_stopped_toast))
+            } else {
+                aux.enabled = true
+                if (!aux.muted) {
+                    speakAuxBucketLine(com.minim.music.data.aux.AuxBucket.OPEN_GREETINGS)
+                }
+                showNote(getString(R.string.set_aux_started_toast))
+            }
+            renderAuxSettings()
+        }
+        findViewById<View>(R.id.set_aux_setup_btn).setOnClickListener { v ->
+            haptic(v)
+            showAuxOnboardingSheet()
+        }
+    }
+
+    private fun renderAuxSettings() {
+        val aux = app.auxPreferences
+        val freqLabel = when (aux.speakFrequency) {
+            com.minim.music.data.aux.AuxPreferences.SpeakFrequency.EVERY_SONG -> getString(R.string.set_aux_freq_every)
+            com.minim.music.data.aux.AuxPreferences.SpeakFrequency.OCCASIONAL -> getString(R.string.set_aux_freq_occasional)
+            com.minim.music.data.aux.AuxPreferences.SpeakFrequency.OFF -> getString(R.string.set_aux_freq_off)
+        }
+        findViewById<TextView>(R.id.set_aux_status_hint).text = when {
+            !aux.enabled -> getString(R.string.set_aux_status_off)
+            aux.muted -> getString(R.string.set_aux_status_muted)
+            else -> getString(R.string.set_aux_status_on, freqLabel)
+        }
+        findViewById<TextView>(R.id.set_aux_freq_pick).text = freqLabel
+        findViewById<TextView>(R.id.set_aux_voice_pick).text =
+            aux.voiceName?.let { formatAuxVoiceLabel(it) } ?: getString(R.string.set_aux_voice_auto)
+        findViewById<TextView>(R.id.set_aux_mute_pick).text =
+            getString(if (aux.muted) R.string.set_aux_mute_on else R.string.set_aux_mute_off)
+        findViewById<TextView>(R.id.set_aux_vibe_pick).text = driftDialLabel()
+        findViewById<TextView>(R.id.set_aux_power_btn).setText(
+            if (aux.enabled) R.string.set_aux_stop else R.string.set_aux_start
+        )
+    }
+
+    private fun formatAuxVoiceLabel(rawName: String): String {
+        val isNet = rawName.contains("-network")
+        val locale = rawName.substringBefore("-x-").uppercase()
+        val kind = if (isNet) R.string.set_aux_voice_network else R.string.set_aux_voice_local
+        return getString(kind, if (locale.isNotBlank()) locale else rawName)
+    }
+
+    private fun speakAuxBucketLine(bucket: com.minim.music.data.aux.AuxBucket) {
+        val aux = app.auxPreferences
+        val file = com.minim.music.data.aux.AuxLinesSync.current
+        val current = app.playbackController.uiState.value.currentTrack
+        val ctx = com.minim.music.data.aux.AuxPlaceholderContext(
+            song = current?.title.orEmpty(),
+            artist = current?.artist.orEmpty()
+        )
+        val picked = com.minim.music.data.aux.AuxLineFormatter.pick(
+            file = file,
+            bucket = bucket,
+            ctx = ctx,
+            recentIds = aux.recentLineIds().toSet()
+        )
+        if (picked != null) {
+            aux.recordLineId(picked.id)
+            app.auxTts.speak(picked.text)
+        }
+    }
+
+    private fun showAuxFrequencySheet() {
+        val aux = app.auxPreferences
+        val current = aux.speakFrequency
+        val options = listOf(
+            com.minim.music.data.aux.AuxPreferences.SpeakFrequency.EVERY_SONG to getString(R.string.set_aux_freq_every),
+            com.minim.music.data.aux.AuxPreferences.SpeakFrequency.OCCASIONAL to getString(R.string.set_aux_freq_occasional_sub),
+            com.minim.music.data.aux.AuxPreferences.SpeakFrequency.OFF to getString(R.string.set_aux_freq_off)
+        )
+        openSheet { box ->
+            sheetHeading(box, getString(R.string.set_aux_freq))
+            for ((freq, label) in options) {
+                sheetAction(
+                    box, R.drawable.ic_sparkle, label,
+                    trailingIcon = if (freq == current) R.drawable.ic_check else null
+                ) {
+                    aux.speakFrequency = freq
+                    renderAuxSettings()
+                    closeSheet()
+                }
+            }
+        }
+    }
+
+    private fun showAuxVoiceSheet() {
+        val aux = app.auxPreferences
+        app.auxTts.init {
+            if (sheetClosing) return@init
+            val voices = app.auxTts.availableVoices().take(12)
+            openSheet { box ->
+                sheetHeading(box, getString(R.string.set_aux_voice), getString(R.string.aux_onboard_voice_note), wrapSub = true)
+                sheetAction(
+                    box, R.drawable.ic_play, getString(R.string.set_aux_voice_auto),
+                    trailingIcon = if (aux.voiceName == null) R.drawable.ic_check else null
+                ) {
+                    aux.voiceName = null
+                    app.auxTts.speak(getString(R.string.aux_voice_preview_line))
+                    renderAuxSettings()
+                }
+                if (voices.isEmpty()) {
+                    sheetHeading(box, "", getString(R.string.set_aux_voice_none), wrapSub = true)
+                } else {
+                    for (v in voices) {
+                        val label = if (v.isNetwork) {
+                            getString(R.string.set_aux_voice_network, "${v.localeTag} · ${v.name}")
+                        } else {
+                            getString(R.string.set_aux_voice_local, "${v.localeTag} · ${v.name}")
+                        }
+                        sheetAction(
+                            box, R.drawable.ic_play, label,
+                            trailingIcon = if (aux.voiceName == v.name) R.drawable.ic_check else null
+                        ) {
+                            aux.voiceName = v.name
+                            app.auxTts.speak(getString(R.string.aux_voice_preview_line), overrideVoiceName = v.name)
+                            renderAuxSettings()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showAuxOnboardingSheet() {
+        val aux = app.auxPreferences
+        app.auxTts.init {
+            if (!aux.muted) {
+                app.auxTts.speak(getString(R.string.aux_onboard_welcome))
+            }
+        }
+        openSheet { box ->
+            sheetHeading(
+                box,
+                getString(R.string.aux_onboard_title),
+                getString(R.string.aux_onboard_welcome),
+                wrapSub = true
+            )
+            val voiceHeader = TextView(this).apply {
+                text = "${getString(R.string.aux_onboard_voice_pick)}
+${getString(R.string.aux_onboard_voice_note)}"
+                textSize = 12f
+                setPadding(dp(4f).toInt(), dp(4f).toInt(), dp(4f).toInt(), dp(8f).toInt())
+                tag = "text:muted"
+            }
+            box.addView(voiceHeader)
+
+            val voiceListContainer = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+            }
+            box.addView(voiceListContainer)
+
+            fun populateVoices() {
+                voiceListContainer.removeAllViews()
+                val voices = app.auxTts.availableVoices().take(5)
+                sheetAction(
+                    voiceListContainer, R.drawable.ic_play, getString(R.string.set_aux_voice_auto),
+                    trailingIcon = if (aux.voiceName == null) R.drawable.ic_check else null
+                ) {
+                    aux.voiceName = null
+                    app.auxTts.speak(getString(R.string.aux_voice_preview_line))
+                    populateVoices()
+                    renderAuxSettings()
+                }
+                for (v in voices) {
+                    val label = if (v.isNetwork) {
+                        getString(R.string.set_aux_voice_network, v.localeTag)
+                    } else {
+                        getString(R.string.set_aux_voice_local, v.localeTag)
+                    }
+                    sheetAction(
+                        voiceListContainer, R.drawable.ic_play, label,
+                        subtitle = v.name,
+                        trailingIcon = if (aux.voiceName == v.name) R.drawable.ic_check else null
+                    ) {
+                        aux.voiceName = v.name
+                        app.auxTts.speak(getString(R.string.aux_voice_preview_line), overrideVoiceName = v.name)
+                        populateVoices()
+                        renderAuxSettings()
+                    }
+                }
+            }
+
+            app.auxTts.init {
+                if (!sheetClosing) populateVoices()
+            }
+
+            val hasKey = app.geminiSettings.hasApiKey
+            sheetAction(
+                box,
+                R.drawable.ic_sparkle,
+                getString(if (hasKey) R.string.aux_onboard_gemini_set else R.string.aux_onboard_gemini_add),
+                subtitle = getString(R.string.aux_onboard_gemini_sub)
+            ) {
+                showGeminiKeySheet()
+            }
+
+            sheetAction(
+                box,
+                R.drawable.ic_play,
+                getString(R.string.aux_onboard_pass),
+                outlined = true
+            ) {
+                aux.onboarded = true
+                aux.enabled = true
+                if (!aux.muted) {
+                    app.auxTts.speak(getString(R.string.aux_onboard_pass_line))
+                }
+                renderAuxSettings()
+                closeSheet()
+            }
+        }
+    }
 
     private fun setupGeminiSettings() {
         // 5.8.4 u56: the whole Model row opens the picker, not just the name
