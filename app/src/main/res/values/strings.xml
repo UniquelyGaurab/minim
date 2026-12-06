@@ -512,7 +512,7 @@
     <string name="aux_onboard_voice_pick">Tap a voice to preview</string>
     <string name="aux_onboard_gemini_add">Optional AI brain: Add free Gemini key</string>
     <string name="aux_onboard_gemini_set">AI brain ready (Gemini key saved)</string>
-    <string name="aux_onboard_gemini_sub">Voice commands, Drift commentary, and 600 lines work 100% free without a key.</string>
+    <string name="aux_onboard_gemini_sub">Voice commands, Drift commentary, and 600 lines work completely free without a key.</string>
     <string name="aux_onboard_pass">Pass the Aux</string>
     <string name="aux_onboard_pass_line">Alright, we’re live. Let’s roll.</string>
     <string name="aux_voice_preview_line">Testing, testing. Yep, I sound way better than your default phone voice.</string>

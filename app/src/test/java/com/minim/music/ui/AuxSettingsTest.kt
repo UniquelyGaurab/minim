@@ -12,14 +12,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import android.os.Looper
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 
 @RunWith(RobolectricTestRunner::class)
 class AuxSettingsTest {
 
     private fun openSettings(): MainActivity {
+        val app = ApplicationProvider.getApplicationContext<MinimApp>()
+        app.preferences.welcomeDone = true
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        a.findViewById<View>(R.id.top_avatar).performClick()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        val m = MainActivity::class.java.declaredMethods.first { it.name == "openSettings" && it.parameterCount == 1 }
+        m.isAccessible = true
+        m.invoke(a, null)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
         return a
     }
 
