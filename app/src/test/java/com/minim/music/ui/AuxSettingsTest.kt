@@ -15,8 +15,10 @@ import org.robolectric.Robolectric
 import android.os.Looper
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = LaunchTestApp::class)
 class AuxSettingsTest {
 
     private fun openSettings(): MainActivity {
