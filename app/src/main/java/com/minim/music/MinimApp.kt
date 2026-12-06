@@ -26,6 +26,12 @@ open class MinimApp : Application(), com.minim.fermata.android.FermataHolder {
     lateinit var preferences: AppPreferences
         private set
 
+    lateinit var auxPreferences: com.minim.music.data.aux.AuxPreferences
+        private set
+
+    lateinit var auxTts: com.minim.music.data.aux.AuxTtsManager
+        private set
+
     lateinit var database: LibraryDatabase
         private set
 
@@ -258,6 +264,8 @@ open class MinimApp : Application(), com.minim.fermata.android.FermataHolder {
         })
 
         preferences = AppPreferences(this)
+        auxPreferences = com.minim.music.data.aux.AuxPreferences(this)
+        auxTts = com.minim.music.data.aux.AuxTtsManager(this, auxPreferences)
         // v4.7: first launch or not is decided before anything saves a setting
         preferences.resolveWelcome(this)
         preferences.applySavedTheme()
@@ -286,6 +294,7 @@ open class MinimApp : Application(), com.minim.fermata.android.FermataHolder {
         discoverEngine = com.minim.music.data.discover.DiscoverEngine(this, database, sourceAdapter, recommendations)
         sleepTimerManager = SleepTimerManager(playbackController)
         syncRemoteGreetings()
+        syncRemoteAuxLines()
         // 5.5.2: the festival theme from what's on the phone first (tiny files), so the first
         // greeting is already the festival's, then a check for updates in the background
         try {
@@ -431,6 +440,21 @@ open class MinimApp : Application(), com.minim.fermata.android.FermataHolder {
             }
         } catch (e: Exception) {
             // Greetings are optional
+        }
+    }
+
+    /** V8 Aux: loads bundled aux_lines.json and syncs updates every 24h from GitHub raw. */
+    fun syncRemoteAuxLines() {
+        try {
+            greetingsExecutor.execute {
+                com.minim.music.data.aux.AuxLinesSync.run(
+                    dir = File(filesDir, "aux"),
+                    okHttpClient = okHttpClient,
+                    seed = { assets.open(com.minim.music.data.aux.AuxLinesSync.SEED_ASSET).bufferedReader().use { it.readText() } }
+                )
+            }
+        } catch (_: Exception) {
+            // Aux lines are optional
         }
     }
 

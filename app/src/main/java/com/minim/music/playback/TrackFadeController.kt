@@ -47,6 +47,7 @@ class TrackFadeController(
         released = true
         handler.removeCallbacks(tick)
         handler.removeCallbacks(dipTick)
+        handler.removeCallbacks(auxDuckTick)
         player.removeListener(this)
         if (active === this) active = null
     }
@@ -58,6 +59,36 @@ class TrackFadeController(
     private var dipPhase = DIP_NONE
     private var dipPhaseAt = 0L
     private var dipTarget = 0L
+
+    @Volatile
+    private var auxDuckTarget = 1f
+    private var auxDuckFactor = 1f
+
+    private val auxDuckTick = object : Runnable {
+        override fun run() {
+            if (released) return
+            val diff = auxDuckTarget - auxDuckFactor
+            if (abs(diff) <= 0.04f) {
+                auxDuckFactor = auxDuckTarget
+                applyVolume()
+            } else {
+                auxDuckFactor += diff.coerceIn(-0.16f, 0.16f)
+                applyVolume()
+                handler.postDelayed(this, 25L)
+            }
+        }
+    }
+
+    /** V8 Aux: smoothly ducks playback volume while Aux speaks or listens. */
+    fun setAuxDuck(ducked: Boolean) {
+        val target = if (ducked) 0.2f else 1f
+        handler.post {
+            if (released) return@post
+            auxDuckTarget = target
+            handler.removeCallbacks(auxDuckTick)
+            handler.post(auxDuckTick)
+        }
+    }
 
     /** Starts a dip that ends at [positionMs]. False when it can't (released). */
     fun dipAndSeek(positionMs: Long): Boolean {
@@ -157,7 +188,7 @@ class TrackFadeController(
     }
 
     private fun applyVolume() {
-        val target = targetVolume(fadeSecondsProvider(), player.duration, player.currentPosition) * dipFactor
+        val target = targetVolume(fadeSecondsProvider(), player.duration, player.currentPosition) * dipFactor * auxDuckFactor
         val current = player.volume
         // v4.4 fix: the end points (full and silent) are always set exactly. Before, the last fade-in
         // step could be skipped by the 0.005 threshold, leaving the volume stuck at e.g. 0.998.
