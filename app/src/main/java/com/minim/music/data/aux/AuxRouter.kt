@@ -3,6 +3,7 @@ package com.minim.music.data.aux
 import com.minim.music.data.ai.GeminiEndpoint
 import com.minim.music.data.ai.GeminiSettings
 import com.minim.music.data.model.Track
+import com.minim.music.util.SafeRegex
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,15 +39,15 @@ data class AuxGeminiReply(
 
 object AuxLocalParser {
 
-    private val PLAY_NEXT_REGEX = Regex("""^(?:play\s+(.+?)\s+next|up\s+next\s+(.+))$""", RegexOption.IGNORE_CASE)
-    private val QUEUE_REGEX = Regex("""^(?:add\s+(.+?)(?:\s+to\s+(?:the\s+)?queue)?|queue(?:\s+up)?\s+(.+))$""", RegexOption.IGNORE_CASE)
-    private val PLAY_NOW_REGEX = Regex("""^play\s+(.+?)(?:\s+right\s+now)?$""", RegexOption.IGNORE_CASE)
+    private val PLAY_NEXT_REGEX = SafeRegex.of("""^(?:play\s+(.+?)\s+next|up\s+next\s+(.+))$""", RegexOption.IGNORE_CASE)
+    private val QUEUE_REGEX = SafeRegex.of("""^(?:add\s+(.+?)(?:\s+to\s+(?:the\s+)?queue)?|queue(?:\s+up)?\s+(.+))$""", RegexOption.IGNORE_CASE)
+    private val PLAY_NOW_REGEX = SafeRegex.of("""^play\s+(.+?)(?:\s+right\s+now)?$""", RegexOption.IGNORE_CASE)
 
     // Famous titles ending in "now" or "next" that shouldn't be stripped/misread as queue commands
     private val PROTECTED_SUFFIXES = listOf("don't stop me now", "thank u, next", "thank u next", "here and now", "right now")
 
     fun parse(rawInput: String): AuxIntent {
-        val text = rawInput.trim().replace(Regex("\\s+"), " ")
+        val text = rawInput.trim().replace(SafeRegex.of("\\s+"), " ")
         val lower = text.lowercase()
 
         return when {
@@ -79,7 +80,7 @@ object AuxLocalParser {
     }
 
     private fun cleanByArtist(raw: String): String =
-        raw.replace(Regex("""\s+by\s+""", RegexOption.IGNORE_CASE), " - ").trim()
+        raw.replace(SafeRegex.of("""\s+by\s+""", RegexOption.IGNORE_CASE), " - ").trim()
 }
 
 class AuxGeminiClient(
