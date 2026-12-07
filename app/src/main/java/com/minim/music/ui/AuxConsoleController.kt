@@ -30,6 +30,7 @@ import com.minim.music.data.aux.AuxLineFormatter
 import com.minim.music.data.aux.AuxLinesSync
 import com.minim.music.data.aux.AuxLocalParser
 import com.minim.music.data.aux.AuxPlaceholderContext
+import com.minim.music.data.aux.AuxStarter
 import com.minim.music.data.model.Track
 import com.minim.music.playback.TrackFadeController
 import kotlinx.coroutines.CoroutineScope
@@ -52,11 +53,14 @@ class AuxConsoleController(
     private val onOpenTuneAux: () -> Unit,
     private val onRequestMicPermission: (() -> Unit) -> Unit,
     private val onCloseSheet: () -> Unit,
-    private val onShowNote: (String) -> Unit
+    private val onShowNote: (String) -> Unit,
+    /** 7.5 (82): paints views added after the sheet opened (chips, queued songs) in the theme. */
+    private val paint: (View) -> Unit = {},
+    private val animate: Boolean = true
 ) {
     private val statusChip: TextView = rootView.findViewById(R.id.aux_status_chip)
     private val muteBtn: ImageView = rootView.findViewById(R.id.aux_mute_btn)
-    private val tuneBtn: TextView = rootView.findViewById(R.id.aux_tune_btn)
+    private val tuneBtn: ImageView = rootView.findViewById(R.id.aux_tune_btn)
     private val stopBtn: TextView = rootView.findViewById(R.id.aux_stop_btn)
     private val hostCard: View = rootView.findViewById(R.id.aux_host_card)
     private val hostQuote: TextView = rootView.findViewById(R.id.aux_host_quote)
@@ -68,13 +72,21 @@ class AuxConsoleController(
     private val micBtn: ImageView = rootView.findViewById(R.id.aux_mic_btn)
     private val textInput: EditText = rootView.findViewById(R.id.aux_text_input)
     private val sendBtn: ImageView = rootView.findViewById(R.id.aux_send_btn)
+    private val statusDot: View = rootView.findViewById(R.id.aux_status_dot)
+    private var dotAnim: ObjectAnimator? = null
+    private var speakingNow = false
+    private var released = false
 
     private val geminiClient = AuxGeminiClient(app.okHttpClient, app.geminiSettings)
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
     private var pulseAnim: ObjectAnimator? = null
 
-    fun bind(initialSong: Track? = null) {
+    /**
+     * @param fresh true when the user is starting Aux now (first open this session, Start, or the
+     * end of the welcome): Drift starts even if something else is playing.
+     */
+    fun bind(initialSong: Track? = null, fresh: Boolean = false) {
         updateStatusUi()
         buildQuickChips()
 
@@ -114,8 +126,7 @@ class AuxConsoleController(
             } else {
                 aux.enabled = true
                 updateStatusUi()
-                val greeting = pickLine(AuxBucket.OPEN_GREETINGS, initialSong ?: actions.currentTrack())
-                if (greeting != null) say(greeting)
+                startAux(initialSong, fresh = true)
             }
         }
 
@@ -124,6 +135,17 @@ class AuxConsoleController(
         }
 
         sendBtn.setOnClickListener { submitTextInput() }
+        textInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) {
+                val on = !e?.toString()?.trim().isNullOrEmpty()
+                val target = if (on) 1f else 0.35f
+                if (sendBtn.alpha != target) {
+                    if (animate) sendBtn.animate().alpha(target).setDuration(150L).start() else sendBtn.alpha = target
+                }
+            }
+        })
         textInput.setOnEditorActionListener { _, actionId, event ->
             if (actionId == EditorInfo.IME_ACTION_SEND ||
                 (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
@@ -135,13 +157,63 @@ class AuxConsoleController(
             }
         }
 
-        // Greet every time user opens Aux
-        val greeting = pickLine(AuxBucket.OPEN_GREETINGS, initialSong ?: actions.currentTrack())
+        if (animate) revealIn()
+        if (app.auxPreferences.enabled) {
+            startAux(initialSong, fresh)
+        } else {
+            setHostText(context.getString(R.string.set_aux_status_off))
+        }
+    }
+
+    /**
+     * 7.5 (82): starting Aux plays music. Drift starts (or keeps going) through [AuxStarter], then
+     * the greeting plays over it, ducked. Before this, Aux only greeted and nothing ever played.
+     */
+    private fun startAux(initialSong: Track?, fresh: Boolean) {
+        val pc = app.playbackController
+        val needsDrift = !(pc.driftActive.value && actions.isPlaying()) && (fresh || !actions.isPlaying())
+        if (needsDrift) setHostText(context.getString(R.string.aux_starting_drift))
+        val starter = AuxStarter(
+            drift = object : AuxStarter.DriftPort {
+                override val active: Boolean get() = pc.driftActive.value
+                override val playing: Boolean get() = actions.isPlaying()
+                override fun start(onResult: (Boolean) -> Unit) = pc.startDrift(onResult)
+            },
+            voice = object : AuxStarter.VoicePort {
+                override fun greet(line: String) {
+                    if (released) return
+                    say(line)
+                }
+            }
+        )
+        val failLine = context.getString(R.string.aux_drift_failed)
+        starter.start(greetingLine(initialSong), failLine, fresh) {
+            if (released) return@start
+            updateStatusUi()
+            buildQuickChips()
+        }
+    }
+
+    private fun greetingLine(initialSong: Track?): String =
+        pickLine(AuxBucket.OPEN_GREETINGS, initialSong ?: actions.currentTrack())
             ?: context.getString(R.string.aux_open_fallback)
-        say(greeting)
+
+    /** The sheet's parts settle in one after another: header, reply, chips, input. */
+    private fun revealIn() {
+        val group = rootView as? android.view.ViewGroup ?: return
+        val shift = 14f * context.resources.displayMetrics.density
+        for (i in 0 until group.childCount) {
+            val c = group.getChildAt(i)
+            c.alpha = 0f
+            c.translationY = shift
+            c.animate().alpha(1f).translationY(0f).setStartDelay(40L * i).setDuration(260L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
+        }
     }
 
     fun release() {
+        released = true
+        dotAnim?.cancel()
         stopListening()
         try {
             recognizer?.destroy()
@@ -160,8 +232,11 @@ class AuxConsoleController(
             driftActive -> context.getString(R.string.aux_status_drift)
             else -> context.getString(R.string.aux_status_ready)
         }
-        muteBtn.alpha = if (aux.muted) 1.0f else 0.55f
+        if (speakingNow && !listening && aux.enabled) statusChip.setText(R.string.aux_status_speaking)
+        muteBtn.setImageResource(if (aux.muted) R.drawable.ic_sound_off else R.drawable.ic_sound_on)
         stopBtn.setText(if (aux.enabled) R.string.set_aux_stop else R.string.set_aux_start)
+        statusDot.alpha = if (aux.enabled) 1f else 0.3f
+        updateDot()
     }
 
     private fun buildQuickChips() {
@@ -178,19 +253,30 @@ class AuxConsoleController(
         for ((label, command) in chips) {
             val tv = TextView(context).apply {
                 text = label
-                textSize = 12f
-                setBackgroundResource(R.drawable.shape_pill)
-                tag = "fill:soft|text:fg"
-                val hPad = dp(14)
-                val vPad = dp(8)
-                setPadding(hPad, vPad, hPad, vPad)
+                setTextAppearance(R.style.MinimText_Semi)
+                textSize = 13f
+                gravity = android.view.Gravity.CENTER
+                setBackgroundResource(R.drawable.shape_pill_outline)
+                tag = "fill:muted text:fg"
+                setPadding(dp(16), 0, dp(16), 0)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                    dp(38)
                 ).apply { marginEnd = dp(8) }
                 setOnClickListener { handleUserInput(command) }
             }
             quickChips.addView(tv)
+        }
+        PressScale.applyTree(quickChips)
+        paint(quickChips)
+        if (animate) {
+            for (i in 0 until quickChips.childCount) {
+                val c = quickChips.getChildAt(i)
+                c.alpha = 0f
+                c.translationX = dp(16).toFloat()
+                c.animate().alpha(1f).translationX(0f).setStartDelay(120L + 35L * i).setDuration(240L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
+            }
         }
     }
 
@@ -342,11 +428,15 @@ class AuxConsoleController(
         queuedScroll.visibility = if (tracks.isEmpty()) View.GONE else View.VISIBLE
         for (track in tracks) {
             val chip = TextView(context).apply {
-                text = "+ ${track.title} · Undo"
+                text = context.getString(R.string.aux_queued_undo, track.title)
+                setTextAppearance(R.style.MinimText)
                 textSize = 12f
-                setBackgroundResource(R.drawable.shape_pill_outline)
-                tag = "fill:fg|text:fg"
-                setPadding(dp(12), dp(6), dp(12), dp(6))
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                maxWidth = dp(220)
+                setBackgroundResource(R.drawable.shape_pill)
+                tag = "fill:soft text:fg"
+                setPadding(dp(12), dp(7), dp(12), dp(7))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -363,6 +453,12 @@ class AuxConsoleController(
                 }
             }
             queuedRow.addView(chip)
+            paint(chip)
+            if (animate) {
+                chip.alpha = 0f
+                chip.scaleX = 0.9f; chip.scaleY = 0.9f
+                chip.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200L).start()
+            }
         }
     }
 
@@ -490,14 +586,59 @@ class AuxConsoleController(
     private fun say(text: String) {
         setHostText(text)
         if (app.auxPreferences.enabled && !app.auxPreferences.muted) {
-            app.auxTts.speak(text)
+            app.auxTts.speak(
+                text,
+                onStart = { rootView.post { setSpeaking(true) } },
+                onDone = { setSpeaking(false) }
+            )
         }
     }
 
+    private fun setSpeaking(on: Boolean) {
+        if (released || speakingNow == on) return
+        speakingNow = on
+        updateStatusUi()
+    }
+
+    /** The status dot breathes while Aux speaks or listens, and sits still otherwise. */
+    private fun updateDot() {
+        val live = (speakingNow || listening) && app.auxPreferences.enabled && animate
+        if (live && dotAnim == null) {
+            dotAnim = ObjectAnimator.ofPropertyValuesHolder(
+                statusDot,
+                PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.45f),
+                PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.45f),
+                PropertyValuesHolder.ofFloat(View.ALPHA, 1f, 0.45f)
+            ).apply {
+                duration = 620L
+                repeatMode = ValueAnimator.REVERSE
+                repeatCount = ValueAnimator.INFINITE
+                start()
+            }
+        } else if (!live && dotAnim != null) {
+            dotAnim?.cancel()
+            dotAnim = null
+            statusDot.scaleX = 1f; statusDot.scaleY = 1f
+            statusDot.alpha = if (app.auxPreferences.enabled) 1f else 0.3f
+        }
+    }
+
+    /** New replies rise in softly; the card eases to its new height. */
     private fun setHostText(text: String) {
+        if (released) return
+        if (hostQuote.text?.toString() == text) return
+        if (!animate) { hostQuote.text = text; return }
+        (hostCard as? android.view.ViewGroup)?.let {
+            android.transition.TransitionManager.beginDelayedTransition(
+                it, android.transition.ChangeBounds().setDuration(200L)
+            )
+        }
+        hostQuote.animate().cancel()
         hostQuote.alpha = 0f
+        hostQuote.translationY = dp(6).toFloat()
         hostQuote.text = text
-        hostQuote.animate().alpha(1f).setDuration(220L).start()
+        hostQuote.animate().alpha(1f).translationY(0f).setDuration(240L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
     }
 
     private fun pickLine(bucket: AuxBucket, track: Track?): String? {

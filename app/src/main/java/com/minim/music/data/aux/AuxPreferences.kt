@@ -74,6 +74,14 @@ class AuxPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_ONBOARDED, false)
         set(value) = prefs.edit().putBoolean(KEY_ONBOARDED, value).apply()
 
+    /**
+     * 7.5 (82): which Aux welcome the user has seen. The old one-page setup only set [onboarded];
+     * everyone sees the new welcome once (it's skippable), then never again. Nothing else changes.
+     */
+    var welcomeVersion: Int
+        get() = prefs.getInt(KEY_WELCOME_VERSION, 0)
+        set(value) = prefs.edit().putInt(KEY_WELCOME_VERSION, value).apply()
+
     val hasGroqApiKey: Boolean get() = prefs.contains(KEY_GROQ_API)
     val hasDeepgramApiKey: Boolean get() = prefs.contains(KEY_DEEPGRAM_API)
 
@@ -161,6 +169,7 @@ class AuxPreferences(context: Context) {
         private const val IV_LEN = 12
 
         private const val KEY_ENABLED = "aux_enabled"
+        private const val KEY_WELCOME_VERSION = "aux_welcome_version"
         private const val KEY_MUTED = "aux_muted"
         private const val KEY_SPEAK_FREQUENCY = "aux_speak_frequency"
         private const val KEY_VOICE_PROVIDER = "aux_voice_provider"

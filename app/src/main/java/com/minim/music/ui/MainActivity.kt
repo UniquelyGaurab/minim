@@ -12466,13 +12466,19 @@ class MainActivity : AppCompatActivity() {
         renderAuxSettings()
     }
 
-    private fun openAuxConsole(initialSong: Track?) {
-        if (isWelcomeOpen || isSheetOpen || recapStory != null) return
+    /** 7.5 (82): the first open of Aux in a session starts Drift even if something else plays. */
+    private var auxStartedThisSession = false
+
+    private fun openAuxConsole(initialSong: Track?, fromWelcome: Boolean = false) {
+        if (isWelcomeOpen || recapStory != null) return
+        if (isSheetOpen && !fromWelcome) return
         if (currentFocus is EditText) hideKeyboard()
-        if (!app.auxPreferences.onboarded) {
-            showAuxOnboardingSheet()
+        if (com.minim.music.data.aux.AuxWelcome.needsWelcome(app.auxPreferences.welcomeVersion)) {
+            showAuxOnboardingSheet(initialSong)
             return
         }
+        val fresh = fromWelcome || !auxStartedThisSession
+        auxStartedThisSession = true
         var console: AuxConsoleController? = null
         openSheet { box ->
             val view = layoutInflater.inflate(R.layout.view_aux_console, box, false)
@@ -12495,8 +12501,10 @@ class MainActivity : AppCompatActivity() {
                     console?.release()
                     closeSheet()
                 },
-                onShowNote = { msg -> showNote(msg) }
-            ).also { it.bind(initialSong) }
+                onShowNote = { msg -> showNote(msg) },
+                paint = { v -> Painter.paint(v, pal) },
+                animate = animationsOn()
+            ).also { it.bind(initialSong, fresh) }
         }
     }
 
@@ -12549,17 +12557,35 @@ class MainActivity : AppCompatActivity() {
                 showNote(getString(R.string.set_aux_stopped_toast))
             } else {
                 aux.enabled = true
-                if (!aux.muted) {
-                    speakAuxBucketLine(com.minim.music.data.aux.AuxBucket.OPEN_GREETINGS)
-                }
+                startAuxMusic()
                 showNote(getString(R.string.set_aux_started_toast))
             }
             renderAuxSettings()
         }
         findViewById<View>(R.id.set_aux_setup_btn).setOnClickListener { v ->
             haptic(v)
-            showAuxOnboardingSheet()
+            showAuxOnboardingSheet(null)
         }
+    }
+
+    /** 7.5 (82): Start Aux in Settings plays music too: Drift starts, then the greeting over it. */
+    private fun startAuxMusic() {
+        val pc = app.playbackController
+        val failLine = getString(R.string.aux_drift_failed)
+        auxStartedThisSession = true
+        com.minim.music.data.aux.AuxStarter(
+            drift = object : com.minim.music.data.aux.AuxStarter.DriftPort {
+                override val active: Boolean get() = pc.driftActive.value
+                override val playing: Boolean get() = pc.uiState.value.isPlaying
+                override fun start(onResult: (Boolean) -> Unit) = pc.startDrift(onResult)
+            },
+            voice = object : com.minim.music.data.aux.AuxStarter.VoicePort {
+                override fun greet(line: String) {
+                    if (line == failLine) showNote(line)
+                    else if (!app.auxPreferences.muted) speakAuxBucketLine(com.minim.music.data.aux.AuxBucket.OPEN_GREETINGS)
+                }
+            }
+        ).start(greeting = "", failLine = failLine, fresh = true)
     }
 
     private fun renderAuxSettings() {
@@ -12741,9 +12767,28 @@ class MainActivity : AppCompatActivity() {
             input.isSaveEnabled = false
             input.typeface = android.graphics.Typeface.MONOSPACE
             save.setText(R.string.set_gemini_key_save)
+            // 7.5 (82): this layout's button starts disabled (it's the New Playlist sheet's), and this
+            // sheet never turned it on, so a pasted key could never be saved. Enable it as text arrives.
+            fun setReady(on: Boolean) {
+                save.isEnabled = on
+                save.alpha = if (on) 1f else 0.35f
+            }
+            setReady(false)
+            input.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) {
+                    setReady(com.minim.music.data.aux.AuxKeyInput.canSave(e?.toString().orEmpty()))
+                }
+            })
+            input.imeOptions = EditorInfo.IME_ACTION_DONE
+            input.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_DONE && save.isEnabled) { save.performClick(); true } else false
+            }
             save.setOnClickListener {
-                val raw = input.text?.toString()?.trim().orEmpty()
+                val raw = com.minim.music.data.aux.AuxKeyInput.clean(input.text?.toString().orEmpty())
                 if (raw.isEmpty()) return@setOnClickListener
+                haptic(save)
                 val aux = app.auxPreferences
                 val ok = if (isGroq) aux.saveGroqApiKey(raw) else aux.saveDeepgramApiKey(raw)
                 if (ok) {
@@ -12864,101 +12909,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showAuxOnboardingSheet() {
-        val aux = app.auxPreferences
-        app.auxTts.init {
-            if (!aux.muted) {
-                app.auxTts.speak(getString(R.string.aux_onboard_welcome))
-            }
-        }
+    /** 7.5 (82): Aux's welcome: four short, skippable steps, then Aux starts with music. */
+    private fun showAuxOnboardingSheet(initialSong: Track?) {
+        app.auxTts.init()
         openSheet { box ->
-            sheetHeading(
-                box,
-                getString(R.string.aux_onboard_title),
-                getString(R.string.aux_onboard_welcome),
-                wrapSub = true
-            )
-            val voiceHeader = TextView(this).apply {
-                text = "${getString(R.string.aux_onboard_voice_pick)}\n${getString(R.string.aux_onboard_voice_note)}"
-                textSize = 12f
-                setPadding(dp(4f).toInt(), dp(4f).toInt(), dp(4f).toInt(), dp(8f).toInt())
-                tag = "text:muted"
-            }
-            box.addView(voiceHeader)
-
-            val voiceListContainer = android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.VERTICAL
-            }
-            box.addView(voiceListContainer)
-
-            fun populateVoices() {
-                voiceListContainer.removeAllViews()
-                val voices = app.auxTts.availableVoices().take(5)
-                sheetAction(
-                    voiceListContainer, R.drawable.ic_play, getString(R.string.set_aux_voice_auto),
-                    trailingIcon = if (aux.voiceName == null) R.drawable.ic_check else null
-                ) {
-                    aux.voiceName = null
-                    app.auxTts.speak(getString(R.string.aux_voice_preview_line))
-                    populateVoices()
+            val view = layoutInflater.inflate(R.layout.view_aux_welcome, box, false)
+            box.addView(view)
+            AuxWelcomeController(
+                app = app,
+                scope = lifecycleScope,
+                root = view,
+                animate = animationsOn(),
+                paint = { v -> Painter.paint(v, pal) },
+                haptic = { v -> haptic(v) },
+                openUrl = { url ->
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (_: Exception) {
+                    }
+                },
+                hideKeyboard = { hideKeyboard() },
+                onFinish = {
                     renderAuxSettings()
+                    renderGeminiSettings()
+                    openAuxConsole(initialSong, fromWelcome = true)
                 }
-                for (v in voices) {
-                    val label = if (v.isNetwork) {
-                        getString(R.string.set_aux_voice_network, v.localeTag)
-                    } else {
-                        getString(R.string.set_aux_voice_local, v.localeTag)
-                    }
-                    sheetAction(
-                        voiceListContainer, R.drawable.ic_play, label,
-                        subtitle = v.name,
-                        trailingIcon = if (aux.voiceName == v.name) R.drawable.ic_check else null
-                    ) {
-                        aux.voiceName = v.name
-                        app.auxTts.speak(getString(R.string.aux_voice_preview_line), overrideVoiceName = v.name)
-                        populateVoices()
-                        renderAuxSettings()
-                    }
-                }
-            }
-
-            app.auxTts.init {
-                if (!sheetClosing) populateVoices()
-            }
-
-            sheetAction(
-                box,
-                R.drawable.ic_sparkle,
-                getString(R.string.set_aux_keys),
-                subtitle = getString(R.string.set_aux_provider_deepgram_sub)
-            ) {
-                showAuxKeysHubSheet()
-            }
-
-            val hasKey = app.geminiSettings.hasApiKey
-            sheetAction(
-                box,
-                R.drawable.ic_sparkle,
-                getString(if (hasKey) R.string.aux_onboard_gemini_set else R.string.aux_onboard_gemini_add),
-                subtitle = getString(R.string.aux_onboard_gemini_sub)
-            ) {
-                showGeminiKeySheet()
-            }
-
-            sheetAction(
-                box,
-                R.drawable.ic_play,
-                getString(R.string.aux_onboard_pass),
-                outlined = true
-            ) {
-                aux.onboarded = true
-                aux.enabled = true
-                if (!aux.muted) {
-                    app.auxTts.speak(getString(R.string.aux_onboard_pass_line))
-                }
-                renderAuxSettings()
-                closeSheet()
-            }
+            ).bind()
         }
     }
 
