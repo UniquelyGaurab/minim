@@ -134,7 +134,9 @@ object Painter {
 
     private fun paintOne(view: View, tag: String, p: Pal) {
         val sheet = paintSheet(view, tag, p)
-        for (token in tag.split(' ')) {
+        // 7.5 (82): tokens are space-separated; '|' is accepted too (Aux used it, and every token
+        // after the first was silently dropped, so pills got filled with the text colour)
+        for (token in tag.split(' ', '|')) {
             when {
                 token == "bg" -> paintBg(view, p)
                 sheet && token.startsWith("fill:") -> Unit
